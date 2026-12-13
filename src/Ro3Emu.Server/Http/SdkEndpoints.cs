@@ -47,7 +47,7 @@ public static partial class SdkEndpoints
         app.MapGet(GateKeyPath, (Net.GateCrypto crypto) => Results.Text(crypto.PublicKeyPem, "application/x-pem-file"));
 
         app.MapPost(LoginPath, async (HttpRequest request, CredentialLimiter limiter, AccountStore accounts, Ro3Emu.Panel.IPanelOperations panel,
-            IOptions<ServerOptions> options, ILogger<AccountStore> log) =>
+            IOptions<ServerOptions> options, ILogger<AccountStore> log, Rathena.RathenaLink rathena) =>
         {
             if (!limiter.TryAcquire(request.HttpContext)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
             if (!request.HasFormContentType) return Results.StatusCode(StatusCodes.Status400BadRequest);
@@ -65,6 +65,15 @@ public static partial class SdkEndpoints
             // In-process players' accounts (Ro3Emu:SoloWorld) are never signed in to, nor registered from here.
             if (AccountStore.IsBotAccount(identity)) return Results.Json(new { code = 401 });
             bool register = !options.Value.RefuseUnknownAccounts && Ro3Emu.Panel.AccountNames.Problem(identity) == null;
+            // Hybrid: the rAthena login server decides; an accepted rAthena account gets (or reuses) the RO3 account
+            // of the same name and password.
+            if (rathena.Enabled)
+            {
+                var accepted = await rathena.CheckLoginAsync(identity, credential);
+                log.LogInformation("rAthena login {Identity}: {Accepted}", Micro.MicroServiceRouter.Clip(identity), accepted?.ToString() ?? "unreachable");
+                if (accepted != true) return Results.Json(new { code = 401 });
+                register = true;
+            }
             var (result, account) = await accounts.SignInAsync(identity, credential, register);
             string logged = Micro.MicroServiceRouter.Clip(account);
             if (result != AccountStore.LoginResult.Unknown) log.LogInformation("SDK login {Identity}: {Result}", logged, result);
@@ -79,6 +88,7 @@ public static partial class SdkEndpoints
                 return Results.Json(new { code = 401 });
             }
             accounts.RecordTypedName(account, identity);
+            if (rathena.Enabled) rathena.Remember(account, identity, credential);
             // The account's login history on the web panel (the address only where the operator keeps addresses).
             await panel.RecordLoginAsync(account, "game", limiter.ClientAddress(request.HttpContext));
             return Results.Json(new { code = 0, data = new { token = await accounts.IssueSdkTokenAsync(account) } });

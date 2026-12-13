@@ -56,6 +56,9 @@ internal static partial class CoreComposition
         services.AddHostedService<Diagnostics.LoopProfileLog>();
         services.AddHostedService(sp => sp.GetRequiredService<GameLoop>());
         services.AddSingleton<AccountStore>();
+        services.AddSingleton<Rathena.RathenaLink>(); // hybrid: rAthena owns accounts and positions
+        services.AddSingleton<Rathena.HybridSync>();
+        services.AddSingleton<IStartupInitializer>(sp => sp.GetRequiredService<Rathena.HybridSync>());
         services.AddSingleton<RoleStore>();
         services.AddSingleton<Game.Ownership.OwnerRegistry>();
         services.AddSingleton<Game.Ownership.RoleHandover>();

@@ -45,7 +45,7 @@ string dataDir = args.Length > 2 ? args[2] : FindDataDir();
 
 await using var bot = new BotClient(http, File.ReadAllText(Path.Combine(dataDir, "gate_rsa_public.pem")))
 { OperatorToken = Ro3Emu.Server.Http.OperatorToken.Read(dataDir) };
-await bot.LoginAsync(name.ToLowerInvariant(), "bot");
+await bot.LoginAsync(Environment.GetEnvironmentVariable("BOT_ACCOUNT") ?? name.ToLowerInvariant(), Environment.GetEnvironmentVariable("BOT_PASS") ?? "bot"); // hybrid tests: an rAthena account
 await bot.EnterGateAsync();
 long roleId = bot.Roles.FirstOrDefault(r => r.Name == name)?.Id ?? (await bot.CreateRoleAsync(name)).RoleBaseInfo.Id;
 var self = await bot.EnterWorldAsync(roleId);

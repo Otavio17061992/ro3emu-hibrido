@@ -50,6 +50,7 @@ namespace Ro3Emu.ClientHooks
                 PassButton.Tick();
                 TitleButton.Tick();
                 NightCycle.Tick();
+                Ro1Layout.Tick(); // hybrid: skill bar at the top, RO1 style
             }
             catch (Exception e)
             {

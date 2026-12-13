@@ -32,12 +32,9 @@ public sealed partial class CharacterService
     public int StatCost(int value) =>
         Enumerable.Range(2, Math.Max(0, value - 1)).Sum(StepCost);
 
-    /// <summary>Cost of reaching one stat value. Local change: past the client's table (which ends at 100) a point
-    /// costs 5 up to 110, 6 up to 120 and 7 up to 130, instead of nothing.</summary>
+    /// <summary>Cost of reaching one stat value (BasePointConfig._iStatusPoint; 0 past the table).</summary>
     private int StepCost(int value) =>
-        data.Row("BasePointConfig", value) is { } row ? (int)GameData.Int(row, "_iStatusPoint")
-        : value > 100 ? 5 + (value - 101) / 10
-        : 0;
+        data.Row("BasePointConfig", value) is { } row ? (int)GameData.Int(row, "_iStatusPoint") : 0;
 
     internal int UsedPoints(RoleProgress p) => p.Stats.Sum(StatCost);
 

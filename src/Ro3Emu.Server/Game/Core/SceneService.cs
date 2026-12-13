@@ -244,6 +244,16 @@ public sealed partial class SceneService(
     /// <summary>The map's scene-editor born point (m_kBornPoints), where a new character starts.</summary>
     public MapPoint? BornPoint(long scene) => worldData.Map(scene) is { Born: { } born } map ? map.Grounded(born) : null;
 
+    /// <summary>Hybrid (rAthena): the walkable spot at or next to a converted RO1 cell (RO3 props can block a cell
+    /// RO1 leaves free), or null when the scene or its nav grid is unknown.</summary>
+    public MapPoint? HybridPoint(long scene, float x, float z, float face)
+    {
+        if (worldData.Map(scene) is not { Nav: { } nav }) return null;
+        for (int radius = 0; radius <= 6; radius++)
+            if (nav.NearestWalkable(x, z, 0f, radius) is { } p) return new MapPoint(p.X, p.Y, p.Z, face);
+        return null;
+    }
+
     public MapPoint LoginPoint(long scene, Vec3 saved, float face)
     {
         var map = worldData.Map(scene);
@@ -421,6 +431,9 @@ public sealed partial class SceneService(
         if (req.InteractionId is not (InteractPortal or InteractKafraTeleport) && ApplyInteraction != null)
             await ApplyInteraction(s, npc!, req);
 
+        // Hybrid: rAthena decides where portals lead (the RO1 warp at the same spot moves the character and HybridSync
+        // brings the RO3 player along); RO3's own portal and Kafra travel would split the two worlds.
+        if (HybridOwnsTravel?.Invoke(s) == true && req.InteractionId is InteractPortal or InteractKafraTeleport) return;
         if (req.InteractionId == InteractPortal && npc!.Target is { } target)
         {
             var arrival = worldData.Map(target.Map)?.Portal(target.TravelPoint)?.Arrival;
@@ -511,6 +524,9 @@ public sealed partial class SceneService(
         sceneEntry != 0 && Data.Config.PublicParams.Of(data).NoviceDungeonReverseDungeonID == sceneEntry;
 
     internal Func<GameSession, Task>? AfterTeleport { get; set; }
+
+    /// <summary>Hybrid: true when the role's travel is rAthena's (set by Rathena.HybridSync).</summary>
+    public Func<GameSession, bool>? HybridOwnsTravel { get; set; }
 
     /// <summary>
     /// Same-map teleport of the local player (MOVEMENT_CHANGE), then the watchers are told. (proven) The client applies

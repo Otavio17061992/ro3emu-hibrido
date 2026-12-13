@@ -1,0 +1,149 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+
+namespace Ro3Emu.Server.Rathena;
+
+/// <summary>A character as rAthena has it, and where it stands.</summary>
+public sealed record RathenaChar(uint AccountId, uint CharId, string Name, int Job, int Level, string Map, int X, int Y);
+
+/// <summary>
+/// Hybrid mode: rAthena (RO1 pre-renewal) is the authority for accounts, characters and positions; the RO3 client only
+/// draws them. Each signed-in RO3 account keeps one rAthena player connection open (login -> char -> map server) and
+/// follows what the map server says about it. Configuration section "Rathena" (Enabled, Host, LoginPort, Pin).
+/// </summary>
+public sealed partial class RathenaLink : IDisposable
+{
+    private readonly ILogger<RathenaLink> _log;
+    private readonly ConcurrentDictionary<string, (string User, string Pass)> _credentials = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, RathenaPlayer> _players = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MapCalibration> _maps = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<long, string> _rathenaMapOfScene = [];
+
+    public bool Enabled { get; }
+    public string Host { get; }
+    public int LoginPort { get; }
+    public string Pin { get; }
+
+    private sealed record MapCalibration(long SceneEntry, int OffsetX, int OffsetZ, bool Ok);
+
+    public RathenaLink(IConfiguration configuration, IOptions<ServerOptions> options, ILogger<RathenaLink> log)
+    {
+        _log = log;
+        var section = configuration.GetSection("Rathena");
+        Host = section["Host"] ?? "127.0.0.1";
+        LoginPort = int.TryParse(section["LoginPort"], out var port) ? port : 6900;
+        Pin = section["Pin"] ?? "1234";
+        string dir = Path.Combine(options.Value.DataDir, "rathena");
+        string table = Path.Combine(dir, "packet_lengths_20200401.txt");
+        string calibration = Path.Combine(dir, "map_calibration.json");
+        Enabled = !string.Equals(section["Enabled"], "false", StringComparison.OrdinalIgnoreCase) && File.Exists(table) && File.Exists(calibration);
+        if (!Enabled)
+        {
+            _log.LogWarning("Rathena hybrid mode OFF (missing {Dir} files or Rathena:Enabled=false)", dir);
+            return;
+        }
+        RoConnection.LoadTable(table);
+        Game.SessionRegistry.AccountGone = Leave;
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(calibration));
+        foreach (var m in doc.RootElement.GetProperty("maps").EnumerateObject())
+        {
+            var v = m.Value;
+            long scene = v.TryGetProperty("sceneEntry", out var s) ? s.GetInt64() : 0;
+            var cal = new MapCalibration(scene, v.GetProperty("offsetX").GetInt32(), v.GetProperty("offsetZ").GetInt32(), v.GetProperty("ok").GetBoolean());
+            _maps[m.Name] = cal;
+            if (scene != 0 && cal.Ok) _rathenaMapOfScene.TryAdd(scene, m.Name);
+        }
+        _log.LogInformation("Rathena hybrid mode ON: {Host}:{Port}, {Maps} calibrated maps", Host, LoginPort, _maps.Count(m => m.Value.Ok && m.Value.SceneEntry != 0));
+    }
+
+    /// <summary>rAthena's answer to a user name and password: true accepted, false refused, null when the login server is unreachable.</summary>
+    public async Task<bool?> CheckLoginAsync(string user, string pass)
+    {
+        try
+        {
+            using var login = await RoConnection.ConnectAsync(Host, LoginPort);
+            await login.SendAsync(LoginPacket(user, pass));
+            var reply = await login.ReadPacketAsync();
+            return reply?.Id == 0x0AC4;
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException)
+        {
+            _log.LogWarning("rAthena login server {Host}:{Port} unreachable: {Error}", Host, LoginPort, e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Kept in memory only, to open the account's rAthena player when it selects a role.</summary>
+    public void Remember(string account, string user, string pass) => _credentials[account] = (user, pass);
+
+    public bool Knows(string account) => Enabled && _credentials.ContainsKey(account);
+
+    public RathenaPlayer? Player(string account) => _players.TryGetValue(account, out var p) && p.Alive ? p : null;
+
+    /// <summary>
+    /// Opens (or reopens) the account's rAthena player and enters the map server with the character named
+    /// <paramref name="preferredName"/>, else the first one; creates one with that name when the account has none.
+    /// </summary>
+    public async Task<RathenaChar?> EnterAsync(string account, string preferredName)
+    {
+        if (!_credentials.TryGetValue(account, out var cred)) return null;
+        Leave(account);
+        try
+        {
+            var player = await RathenaPlayer.ConnectAsync(this, cred.User, cred.Pass, preferredName, _log);
+            if (player == null) return null;
+            _players[account] = player;
+            player.Warped += c => OnWarp?.Invoke(account, c);
+            return player.Character;
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidOperationException)
+        {
+            _log.LogWarning("rAthena enter for {Account} failed: {Error}", account, e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Set by <see cref="HybridSync"/>: rAthena moved an account's character (called from a reader thread).</summary>
+    public Action<string, RathenaChar>? OnWarp { get; set; }
+
+    /// <summary>The RO3 player of an account walked: the rAthena character follows when both are on the same map.</summary>
+    public void Ro3Walked(string account, long scene, float x, float z, bool stop)
+    {
+        if (Player(account) is not { } player || ToRathena(scene, x, z) is not { } cell) return;
+        if (!string.Equals(cell.Map, player.Character.Map, StringComparison.OrdinalIgnoreCase)) return;
+        player.FollowRo3(cell.X, cell.Y, stop);
+    }
+
+    public void Leave(string account)
+    {
+        if (_players.TryRemove(account, out var old)) old.Dispose();
+    }
+
+    /// <summary>An rAthena cell in RO3 world metres: one cell is one metre (bridge Calibration), cell centre.</summary>
+    public (long Scene, float X, float Z)? ToRo3(string map, int x, int y) =>
+        _maps.TryGetValue(map, out var c) && c.Ok && c.SceneEntry != 0
+            ? (c.SceneEntry, x + 0.5f + c.OffsetX, y + 0.5f + c.OffsetZ)
+            : null;
+
+    /// <summary>The rAthena cell under an RO3 position of a calibrated scene.</summary>
+    public (string Map, int X, int Y)? ToRathena(long scene, float x, float z) =>
+        _rathenaMapOfScene.TryGetValue(scene, out var map) && _maps[map] is var c
+            ? (map, (int)MathF.Floor(x - c.OffsetX), (int)MathF.Floor(z - c.OffsetZ))
+            : null;
+
+    internal static byte[] LoginPacket(string user, string pass)
+    {
+        var p = Pkt.Make(55, 0x0064);
+        Pkt.W32(p, 2, 55);
+        Pkt.Str(p, 6, user, 23);
+        Pkt.Str(p, 30, pass, 23);
+        return p;
+    }
+
+    public void Dispose()
+    {
+        foreach (var p in _players.Values) p.Dispose();
+        _players.Clear();
+    }
+}

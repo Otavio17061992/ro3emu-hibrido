@@ -92,6 +92,9 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> log, Ownership.Owne
                 ReferenceEquals(current, session) && _generations[session.Account] == session.AccountGeneration;
     }
 
+    /// <summary>Hybrid: told when an account's last session goes (Rathena.RathenaLink closes its rAthena player).</summary>
+    public static Action<string>? AccountGone { get; set; }
+
     public void Unregister(GameSession session)
     {
         lock (_sync)
@@ -104,6 +107,7 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> log, Ownership.Owne
                 _byAccount.Remove(session.Account);
                 Publish();
                 UnregisteredForTest?.Invoke(session);
+                AccountGone?.Invoke(session.Account); // hybrid: the account's rAthena player logs out too
             }
         }
     }

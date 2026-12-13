@@ -91,9 +91,15 @@ public sealed partial class FunctionService
     }
 
     /// <summary>A FunctionConfig row's open condition holds (a function without a row is not gated).</summary>
+    /// <summary>Hybrid (RO1 rules): open from level 1, as in RO1 - Skills (Alt+S), Status / Stats (Alt+A), chat and its
+    /// channels, whispers and friend chat. RO3 opened these through its tutorial quests or levels.</summary>
+    private static readonly HashSet<long> HybridAlwaysOpen =
+        [10, 22, 2202, 24, 630318, 2401, 2402, 2403, 2404, 2405, 2406, 2407, 2408, 2409, 2410, 4501, 4505, 45, 4502, 2003];
+
     public bool IsOpen(GameSession session, long functionId)
     {
         if (session.Profile.GmAllFunctionsOpen) return true; // GM panel openallfunc (GmCommands.Presets)
+        if (HybridAlwaysOpen.Contains(functionId)) return true;
         // Function 1003 has parent 10 and delivered-task gate 10103160.
         // TaskService's no-quest fallback is permissive, so this feature specifically fails closed.
         if (functionId == SeasonTalentFunction && (session.Tasks == null

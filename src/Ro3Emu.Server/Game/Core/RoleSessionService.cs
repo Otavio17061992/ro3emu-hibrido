@@ -13,7 +13,8 @@ public sealed partial class RoleSessionService(
     SeasonService seasons, GuildService guilds, WildAfkService afk, TimeProvider clock, Deadlines deadlines,
     Ownership.RoleHandover handover, SessionRegistry sessions, Persistence.PositionPersistence positions,
     Persistence.SettingsPersistence settings, ReconnectService reconnects, RoleSystems systems,
-    ILogger<RoleSessionService> log, Microsoft.Extensions.Options.IOptions<ServerOptions> options)
+    ILogger<RoleSessionService> log, Microsoft.Extensions.Options.IOptions<ServerOptions> options,
+    Rathena.RathenaLink rathena)
 {
     /// <summary>Novice; JobConfig[1000] picks the male/female unit.</summary>
     private const int NoviceCareer = 1000;
@@ -282,12 +283,25 @@ public sealed partial class RoleSessionService(
         session.Activities.Lottery = null;
         session.Activities.LotteryDay = 0;
         session.Activities.Training = null;
-        var arrival = scene.LoginPoint(role.SceneEntry, new Vec3 { X = role.X, Y = role.Y, Z = role.Z }, role.Face);
+        // Hybrid: the rAthena character decides the map and the cell; the RO3 role only draws it.
+        long sceneEntry = role.SceneEntry;
+        Maps.MapPoint? placed = null;
+        if (rathena.Knows(session.Account!) && await rathena.EnterAsync(session.Account!, role.Name) is { } ro1)
+        {
+            if (rathena.ToRo3(ro1.Map, ro1.X, ro1.Y) is { } at && scene.HybridPoint(at.Scene, at.X, at.Z, role.Face) is { } point)
+            {
+                sceneEntry = at.Scene;
+                placed = point;
+                log.LogInformation("Hybrid: {Name} placed from rAthena {Map} {CX},{CY} -> scene {Scene} {X},{Z}", role.Name, ro1.Map, ro1.X, ro1.Y, at.Scene, point.X, point.Z);
+            }
+            else log.LogWarning("Hybrid: rAthena map {Map} {CX},{CY} has no RO3 place; {Name} keeps its RO3 position", ro1.Map, ro1.X, ro1.Y, role.Name);
+        }
+        var arrival = placed ?? scene.LoginPoint(sceneEntry, new Vec3 { X = role.X, Y = role.Y, Z = role.Z }, role.Face);
         session.WorldState.SceneRecoveryRequired = false;
         session.Handoff = null;
         session.LineNumber = 1;
         session.RuntimeKind = Maps.RuntimeMapKind.PublicLine;
-        session.SceneEntry = role.SceneEntry;
+        session.SceneEntry = sceneEntry;
         session.Position = new Vec3 { X = arrival.X, Y = arrival.Y, Z = arrival.Z };
         session.Face = arrival.Face;
         session.RolePositionReady = true;
@@ -315,7 +329,7 @@ public sealed partial class RoleSessionService(
         session.Profile.TotemSwitchUtc = default;
         session.SceneLoading = true;
         await systems.LoadAsync(session);
-        log.LogInformation("Role {Name} ({Id}) of {Account} enters scene {Scene} at {X},{Z}", role.Name, role.Id, session.Account, role.SceneEntry, role.X, role.Z);
+        log.LogInformation("Role {Name} ({Id}) of {Account} enters scene {Scene} at {X},{Z}", role.Name, role.Id, session.Account, sceneEntry, arrival.X, arrival.Z);
         return arrival;
     }
 
@@ -359,7 +373,7 @@ public sealed partial class RoleSessionService(
         EnsureSelection(session, lease);
 
         // The world is entered by a server push of 70010 with reason Login.
-        if (!await scene.EnterSceneAsync(session, role.SceneEntry, arrival, reason: 7))
+        if (!await scene.EnterSceneAsync(session, session.SceneEntry, arrival, reason: 7)) // hybrid: may be the rAthena map
         {
             EnsureSelection(session, lease);
             // (inferred) A saved scene the server cannot place the role on (unknown, a dungeon scene outside its
@@ -399,6 +413,7 @@ public sealed partial class RoleSessionService(
         (session.WorldState.WalkFromX, session.WorldState.WalkFromZ) = (walk.Pos.X, walk.Pos.Z);
         session.WorldState.WalkSpeedMps = float.IsFinite(walk.SpeedRate) ? session.Speed / 100f * Math.Clamp(walk.SpeedRate, 0, 1) : 0;
         positions.MarkDirty(session, urgent: walk.BStop); // Written lazily, never on the loop
+        rathena.Ro3Walked(session.Account!, session.SceneEntry, walk.Pos.X, walk.Pos.Z, walk.BStop); // hybrid: rAthena follows
         await systems.MovedAsync(session, walk);
     }
 

@@ -33,8 +33,8 @@ public sealed partial class CharacterService(RoleStore roles, ItemStore itemStor
 
     /// <summary>Free stat points of a new character (RO: 48), before BaseLvConfig._iStatusPoint per level.</summary>
     public const int StartingStatPoints = 48;
-    /// <summary>Local change: the original cap is 99; raised so stats can go past it (cost above the table: StatCost).</summary>
-    public const int MaxStat = 130;
+    /// <summary>Stat cap (RO1 and original RO3: 99).</summary>
+    public const int MaxStat = 99;
 
     /// <summary>Stat-point and equipment plans are 0-based (the equipment window labels plan key k "Build k+1").</summary>
     private const int StatPlan = 0;
