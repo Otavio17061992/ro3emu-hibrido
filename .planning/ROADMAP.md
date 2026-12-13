@@ -1,0 +1,104 @@
+# Roadmap: RO3Emu Hybrid
+
+## Overview
+
+Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from seeing rAthena's living world in 3D (Phase 1) to hunting in `prt_fild08` with authentic RO1 combat, progression, and drops/potions (Phases 2–4), and then completing the classic RO1 loop with NPCs/Kafras (Phase 5) and active skills (Phase 6). Every phase mixes **Gemini** (planning, data tables, known-pattern code, tests, docs) and **Claude** (RO1 packet discovery, `Rathena/` concurrency/GameLoop sync, `Ro3Emu.ClientHooks`, live debugging) per `docs/hybrid/DIVISAO-IA.md`.
+
+## Phases
+
+- [ ] **Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)** — Harden the rAthena TCP/GameLoop bridge, suppress native RO3 field entities on hybrid maps, and mirror rAthena monsters and NPCs into 3D with RO1→RO3 model mappings.
+- [ ] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
+- [ ] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
+- [ ] **Phase 4: RO1 Items & Drops** — Render and pick up rAthena floor drops, sync RO1 inventory/weight/zeny, and use RO1 potions/consumables.
+- [ ] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
+- [ ] **Phase 6: RO1 Skills** — Sync RO1 skill trees and execute targeted/ground skills from the RO1 top hotbar using rAthena rules and visual feedback.
+
+## Phase Details
+
+### Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)
+**Goal**: Enter Prontera and `prt_fild08` and see only rAthena's live monsters and NPCs spawning, walking, and vanishing accurately in 3D, backed by a race-free, tested rAthena↔GameLoop bridge.
+**Depends on**: Validated foundation (login, synced walking, RO1 warps, initial RO1 HUD)
+**Requirements**: `BRDG-01`, `BRDG-02`, `BRDG-03`, `BRDG-04`, `UNIT-01`, `UNIT-02`, `UNIT-03`, `UNIT-04`
+**Success Criteria** (what must be TRUE):
+  1. Entering `prt_fild08` or Prontera shows zero native RO3 field monsters/NPCs, while warp portals and reconnect resync (`31037`) remain functional.
+  2. rAthena monsters and NPCs (`0x09FF`/`0x09FE`/`0x09FD`) appear at calibrated grounded 3D positions using a disjoint hybrid UID range (`< 2^53`), move smoothly on `0x0086`/`0x0088`, and disappear cleanly on `0x0080`.
+  3. Common Prontera and `prt_fild08` RO1 mobs/NPCs map to visually appropriate RO3 models via an editable data table (with safe fallback for unmapped IDs).
+  4. Disconnecting rAthena cleanly exits `ReadLoopAsync` without CPU busy-loop, unknown packets never silently corrupt framing, and `Rathena/*` has automated unit/integration tests via a fake loopback rAthena server passing under `dotnet test --filter "Category!=Slow"`.
+**AI Split Expectation**:
+  - **Claude**: `RoConnection` framing/EOF fix, `RathenaPlayer` `PACKETVER 20200401` unit packet parsing (`0x09FD/0x09FE/0x09FF/0x0080/0x0086/0x0088`), `GameLoop` tick-batched sync, hybrid UID namespace & AOI mirroring.
+  - **Gemini**: Codebase/config lookup for RO3 `NPCConfig` models, RO1→RO3 monster/NPC mapping table, native entity suppression wiring once contract is set, fake loopback rAthena test suite, docs.
+**Plans**: TBD (run `/gsd-discuss-phase 1` or `/gsd-plan-phase 1`)
+
+### Phase 2: RO1 Combat
+**Goal**: Attack rAthena monsters in `prt_fild08` with normal attacks and observe authentic RO1 hits, misses, damage numbers, HP drain, monster death, and player death/respawn in 3D.
+**Depends on**: Phase 1
+**Requirements**: `COMB-01`, `COMB-02`, `COMB-03`
+**Success Criteria** (what must be TRUE):
+  1. Clicking/attacking a hybrid monster sends `0x0437` to rAthena and does not run native RO3 damage calculations.
+  2. rAthena attack results (`0x08C8`), monster HP updates (`0x0977`), and monster deaths (`0x0080` type 1) render attack animations, floating damage, HP bar updates, and death visuals in RO3.
+  3. Monsters hitting the player reduce player HP authoritatively; player death allows respawning via rAthena (`0x00B2`) at the RO1 save point in both servers.
+**AI Split Expectation**:
+  - **Claude**: `0x0437`/`0x08C8`/`0x0977`/`0x00B2` packet handling, minimal RO3 `31100`/`31101`/`31048`/`31049` visual payload discovery, `CombatService`/`SkillCastingService` hybrid interception.
+  - **Gemini**: Automated combat bridge tests using loopback rAthena fixture, verification docs.
+**Plans**: TBD
+
+### Phase 3: RO1 Progression
+**Goal**: Killing monsters in `prt_fild08` grants RO1 Base/Job EXP and level-ups that appear accurately in the RO3 HUD, and allocating stats in `Alt+A` applies RO1 costs up to cap 99 on rAthena.
+**Depends on**: Phase 2
+**Requirements**: `PROG-01`, `PROG-02`
+**Success Criteria** (what must be TRUE):
+  1. Base/Job level, Base/Job EXP, HP/MaxHP, SP/MaxSP, and available status points in RO3 match rAthena after login, combat, and level-up.
+  2. Spending stat points in `Alt+A` sends `0x00BB` to rAthena, enforces RO1 stat costs and cap 99, and updates reflected stats without native `CharacterStatsService` overwriting them.
+**AI Split Expectation**:
+  - **Claude**: rAthena status/EXP packet mapping (`0x00BD`/`0x00B0`/`0x00B1`/`0x0ACB`/`0x00BB`) into RO3 `5066`/`5067`/`31008`/`31048` and isolating native `StatSheet` recalc.
+  - **Gemini**: Unit tests for RO1 stat/EXP sync and progression edge cases.
+**Plans**: TBD
+
+### Phase 4: RO1 Items & Drops
+**Goal**: Complete the `prt_fild08` hunting loop: see monster drops on the ground, pick them up into the RO3 bag, see RO1 weight/zeny, and drink RO1 potions to recover HP/SP.
+**Depends on**: Phase 3
+**Requirements**: `ITEM-01`, `ITEM-02`, `ITEM-03`
+**Success Criteria** (what must be TRUE):
+  1. Floor drops from rAthena (`0x0ADD`) appear in 3D at the drop cell, can be clicked to send `0x0362`, and disappear on `0x00A1`.
+  2. rAthena inventory items, quantities, weight, and zeny synchronize cleanly to the RO3 inventory UI using an RO1→RO3 item mapping table.
+  3. Using a potion in RO3 (`31323`) sends `0x0439` to rAthena, consuming the item and applying rAthena's HP/SP recovery.
+**AI Split Expectation**:
+  - **Claude**: Ground-drop 3D entity/click design (repurposed interactable entity vs client hook) and `PACKETVER 20200401` inventory/drop/use packets.
+  - **Gemini**: RO1→RO3 item ID mapping table (potions, `prt_fild08` drops, beginner gear), unit tests.
+**Plans**: TBD
+
+### Phase 5: RO1 NPCs & Dialogues
+**Goal**: Interact with classic rAthena NPCs (Kafra, Healer, shops) in 3D with dynamic server-driven dialogues, menus, teleport/storage, and buy/sell transactions.
+**Depends on**: Phase 4
+**Requirements**: `NPC-01`, `NPC-02`, `NPC-03`
+**Success Criteria** (what must be TRUE):
+  1. Clicking a hybrid NPC in 3D opens its rAthena script (`0x0090`).
+  2. Arbitrary rAthena dialog text, Next/Close buttons, and dynamic menus (`0x00B4`–`0x00B9`) render and respond interactively in the RO3 client.
+  3. Kafra teleport/storage, Healer full restore, and NPC buy/sell work end-to-end against rAthena.
+**AI Split Expectation**:
+  - **Claude**: Mandatory lead for `src/Ro3Emu.ClientHooks` dynamic dialog UI hook and rAthena NPC/shop/storage packets.
+  - **Gemini**: Packet fixture tests, NPC/shop mapping data, documentation.
+**Plans**: TBD
+
+### Phase 6: RO1 Skills
+**Goal**: Cast active RO1 skills directly from the F1–F12 top hotbar with rAthena cast times, SP costs, cooldowns, and effects.
+**Depends on**: Phase 5
+**Requirements**: `SKIL-01`, `SKIL-02`
+**Success Criteria** (what must be TRUE):
+  1. Character's rAthena skill list (`0x010F`) appears and can be bound to the RO1 top shortcut bar.
+  2. Casting targeted (`0x0438`) and ground (`0x0366`) skills executes on rAthena and displays cast/effect/damage feedback in 3D without RO3 client/server validation blocks.
+**AI Split Expectation**:
+  - **Claude**: rAthena skill packet protocol, `SkillCastingService` bypass, and any `ClientHooks` overrides for RO3 client cast validation.
+  - **Gemini**: RO1→RO3 skill visual mapping table, unit tests, final verification docs.
+**Plans**: TBD
+
+## Progress
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 0/0 | Not started | - |
+| 2. RO1 Combat | 0/0 | Not started | - |
+| 3. RO1 Progression | 0/0 | Not started | - |
+| 4. RO1 Items & Drops | 0/0 | Not started | - |
+| 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
+| 6. RO1 Skills | 0/0 | Not started | - |

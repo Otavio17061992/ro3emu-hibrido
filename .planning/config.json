@@ -1,0 +1,25 @@
+{
+  "mode": "interactive",
+  "granularity": "standard",
+  "parallelization": true,
+  "commit_docs": true,
+  "model_profile": "balanced",
+  "workflow": {
+    "research": true,
+    "plan_check": true,
+    "verifier": true,
+    "nyquist_validation": false,
+    "auto_advance": false
+  },
+  "git": {
+    "branching_strategy": "none",
+    "no_attribution_trailers": true
+  },
+  "hybrid": {
+    "work_split_doc": "docs/hybrid/DIVISAO-IA.md",
+    "brief_doc": "docs/hybrid/BRIEF.md",
+    "default_executor": "gemini",
+    "specialist_executor": "claude",
+    "handoffs_dir": ".planning/handoffs"
+  }
+}
