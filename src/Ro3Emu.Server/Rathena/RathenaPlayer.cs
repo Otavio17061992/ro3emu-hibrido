@@ -30,9 +30,6 @@ public sealed partial class RathenaPlayer : IDisposable
     public bool Alive => _alive;
     public ConcurrentDictionary<uint, RathenaUnit> Units { get; } = new();
 
-    /// <summary>Raised from the reader thread when rAthena moves the character to a map or cell (portal, @warp, Kafra).</summary>
-    public event Action<RathenaChar>? Warped;
-
     private RathenaPlayer(RoConnection map, RathenaChar character, ILogger log)
     {
         _map = map;
@@ -373,8 +370,6 @@ public sealed partial class RathenaPlayer : IDisposable
         Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
         LogWarped(_log, Character.Name, map, x, y);
         Enqueue(new PlayerWarpedEvent(Character));
-        try { Warped?.Invoke(Character); }
-        catch (Exception e) when (e is not OutOfMemoryException) { LogWarpHandlerFailed(_log, e); }
     }
 
     /// <summary>0x0095/0x0195/0x0A30: gid at 2, name[24] at 6. 0x0ADF: gid at 2, groupId at 6, name[24] at 10.</summary>
@@ -445,9 +440,6 @@ public sealed partial class RathenaPlayer : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "rAthena: {Name} moved to {Map} {X},{Y}")]
     private static partial void LogWarped(ILogger log, string name, string map, int x, int y);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "hybrid warp handler failed")]
-    private static partial void LogWarpHandlerFailed(ILogger log, Exception e);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena connection of {Name} broke: {Error}")]
     private static partial void LogReadFailed(ILogger log, string name, string error);

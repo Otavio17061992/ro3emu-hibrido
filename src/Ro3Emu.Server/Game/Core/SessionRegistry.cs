@@ -92,11 +92,13 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> log, Ownership.Owne
                 ReferenceEquals(current, session) && _generations[session.Account] == session.AccountGeneration;
     }
 
-    /// <summary>Hybrid: told when an account's last session goes (Rathena.RathenaLink closes its rAthena player).</summary>
-    public static Action<string>? AccountGone { get; set; }
+    /// <summary>Hybrid: told when an account's last session goes (Rathena.HybridSync closes its rAthena player).
+    /// Called after the registry's lock is released, on the thread that unregistered.</summary>
+    public Action<string>? AccountGone { get; set; }
 
     public void Unregister(GameSession session)
     {
+        string? gone = null;
         lock (_sync)
         {
             if (session.Role is { } role && _byRole.TryGetValue(role.Id, out var byRole) && ReferenceEquals(byRole, session))
@@ -107,9 +109,10 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> log, Ownership.Owne
                 _byAccount.Remove(session.Account);
                 Publish();
                 UnregisteredForTest?.Invoke(session);
-                AccountGone?.Invoke(session.Account); // hybrid: the account's rAthena player logs out too
+                gone = session.Account;
             }
         }
+        if (gone != null) AccountGone?.Invoke(gone); // hybrid: the account's rAthena player logs out too
     }
 
     internal void RoleBound(GameSession session, long oldRoleId, long newRoleId)

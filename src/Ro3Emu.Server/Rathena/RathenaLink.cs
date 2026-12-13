@@ -48,7 +48,6 @@ public sealed partial class RathenaLink : IDisposable
             return;
         }
         PacketTable = RoPacketTable.Load(table);
-        Game.SessionRegistry.AccountGone = Leave;
         using var doc = JsonDocument.Parse(File.ReadAllBytes(calibration));
         foreach (var m in doc.RootElement.GetProperty("maps").EnumerateObject())
         {
@@ -85,6 +84,17 @@ public sealed partial class RathenaLink : IDisposable
 
     public RathenaPlayer? Player(string account) => _players.TryGetValue(account, out var p) && p.Alive ? p : null;
 
+    /// <summary>The account's rAthena player even after its connection ended, so the game loop can drain what it queued last.</summary>
+    public bool TryGetPlayer(string account, out RathenaPlayer player)
+    {
+        bool found = _players.TryGetValue(account, out var p);
+        player = p!;
+        return found;
+    }
+
+    /// <summary>Whether a scene is the RO3 side of a calibrated rAthena map.</summary>
+    public bool IsCalibratedScene(long scene) => Enabled && _rathenaMapOfScene.ContainsKey(scene);
+
     /// <summary>
     /// Opens (or reopens) the account's rAthena player and enters the map server with the character named
     /// <paramref name="preferredName"/>, else the first one; creates one with that name when the account has none.
@@ -98,7 +108,6 @@ public sealed partial class RathenaLink : IDisposable
             var player = await RathenaPlayer.ConnectAsync(this, cred.User, cred.Pass, preferredName, _log);
             if (player == null) return null;
             _players[account] = player;
-            player.Warped += c => OnWarp?.Invoke(account, c);
             return player.Character;
         }
         catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidOperationException
@@ -109,15 +118,15 @@ public sealed partial class RathenaLink : IDisposable
         }
     }
 
-    /// <summary>Set by <see cref="HybridSync"/>: rAthena moved an account's character (called from a reader thread).</summary>
-    public Action<string, RathenaChar>? OnWarp { get; set; }
-
-    /// <summary>The RO3 player of an account walked: the rAthena character follows when both are on the same map.</summary>
+    /// <summary>
+    /// The RO3 player of an account walked: the rAthena character follows when the RO3 scene is the one its rAthena map
+    /// is calibrated to. The map comes from the character, not from the scene: several rAthena maps can share a scene.
+    /// </summary>
     public void Ro3Walked(string account, long scene, float x, float z, bool stop)
     {
-        if (Player(account) is not { } player || ToRathena(scene, x, z) is not { } cell) return;
-        if (!string.Equals(cell.Map, player.Character.Map, StringComparison.OrdinalIgnoreCase)) return;
-        player.FollowRo3(cell.X, cell.Y, stop);
+        if (Player(account) is not { } player) return;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Ok || cal.SceneEntry != scene) return;
+        player.FollowRo3((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), stop);
     }
 
     public void Leave(string account)
