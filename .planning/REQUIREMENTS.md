@@ -18,7 +18,7 @@
 - [ ] **UNIT-01**: Parse rAthena `PACKETVER 20200401` unit packets accurately — `0x09FF` (idle), `0x09FE` (spawn), `0x09FD` (walking), `0x0080` (vanish), `0x0086` (`ZC_NOTIFY_MOVE`), `0x0088` (`ZC_STOPMOVE`) — including correct variable-length name offset handling (replacing broken `d.Length - 24` parsing).
 - [ ] **UNIT-02**: Maintain a disjoint hybrid entity UID namespace below $2^{53}$ (non-overlapping with all existing RO3 `1L << 40..52` ranges) and spawn, move, update, and despawn rAthena monsters and NPCs in RO3 AOI (`31037` enter/leave, `31081` movement, `31014` facing), including replay on reconnect (`SceneService.Resync`).
 - [ ] **UNIT-03**: Suppress native RO3 field monsters and native RO3 NPCs on calibrated hybrid maps while preserving warp visuals/reconnect `31037` invariants and blocking remaining unbridged RO3 travel paths (`30012`, `30131`, `30016`, etc.) in hybrid mode.
-- [ ] **UNIT-04**: Provide an extensible RO1 mob/NPC class ID → RO3 `NPCConfig` model mapping table (covering `prt_fild08`, Prontera, and common early-game monsters/NPCs, with safe fallback model for unmapped IDs).
+- [x] **UNIT-04**: Provide an extensible RO1 mob/NPC class ID → RO3 `NPCConfig` model mapping table (covering `prt_fild08`, Prontera, and common early-game monsters/NPCs, with safe fallback model for unmapped IDs).
 
 ### Phase 2: RO1 Combat
 
@@ -59,7 +59,7 @@
 | UNIT-01 | Phase 1 | Claude (RO1 packet layouts) | Pending |
 | UNIT-02 | Phase 1 | Claude (GameLoop/AOI sync & UIDs) | Pending |
 | UNIT-03 | Phase 1 | Gemini (suppression following pattern) / Claude (edge cases) | Pending |
-| UNIT-04 | Phase 1 | Gemini (RO1→RO3 monster/NPC mapping table) | Pending |
+| UNIT-04 | Phase 1 | Gemini (RO1→RO3 monster/NPC mapping table) | Complete (01-02) |
 | COMB-01 | Phase 2 | Claude (RO1 `0x0437` + combat hook) | Pending |
 | COMB-02 | Phase 2 | Claude (RO1 `0x08C8`/`0x0977` → RO3 `31100`/`31101`) | Pending |
 | COMB-03 | Phase 2 | Claude + Gemini (tests) | Pending |
