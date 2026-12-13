@@ -27,7 +27,14 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 **AI Split Expectation**:
   - **Claude**: `RoConnection` framing/EOF fix, `RathenaPlayer` `PACKETVER 20200401` unit packet parsing (`0x09FD/0x09FE/0x09FF/0x0080/0x0086/0x0088`), `GameLoop` tick-batched sync, hybrid UID namespace & AOI mirroring.
   - **Gemini**: Codebase/config lookup for RO3 `NPCConfig` models, RO1→RO3 monster/NPC mapping table, native entity suppression wiring once contract is set, fake loopback rAthena test suite, docs.
-**Plans**: TBD (run `/gsd-discuss-phase 1` or `/gsd-plan-phase 1`)
+**Plans:** 5 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Protocol framing hardening, instance `RoPacketTable`, `PACKETVER 20200401` unit parsing, and `ConnectAsync` split (`**Executor:** claude`)
+- [ ] 01-02-PLAN.md — Extensible RO1→RO3 monster/NPC `NPCConfig` model mapping table + unit tests (`**Executor:** gemini`)
+- [ ] 01-03-PLAN.md — `GameLoop` tick-batched sync, `SessionRegistry` cleanup, warp/walk fixes, disjoint `HybridUid`, and per-session AOI mirroring (`**Executor:** claude`)
+- [ ] 01-04-PLAN.md — Native RO3 field monster/MVP/NPC suppression, unbridged travel blocking, `FunctionService` gating, and `SdkEndpoints.Map` shape fix (`**Executor:** gemini`)
+- [ ] 01-05-PLAN.md — Loopback `FakeRathenaServer` fixture and automated unit/integration test suite (`**Executor:** gemini`)
 
 ### Phase 2: RO1 Combat
 **Goal**: Attack rAthena monsters in `prt_fild08` with normal attacks and observe authentic RO1 hits, misses, damage numbers, HP drain, monster death, and player death/respawn in 3D.
@@ -96,7 +103,7 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 0/0 | Not started | - |
+| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 0/5 | Planned | - |
 | 2. RO1 Combat | 0/0 | Not started | - |
 | 3. RO1 Progression | 0/0 | Not started | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |
