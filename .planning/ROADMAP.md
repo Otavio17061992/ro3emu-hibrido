@@ -6,7 +6,7 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 
 ## Phases
 
-- [ ] **Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)** — Harden the rAthena TCP/GameLoop bridge, suppress native RO3 field entities on hybrid maps, and mirror rAthena monsters and NPCs into 3D with RO1→RO3 model mappings.
+- [x] **Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)** — Harden the rAthena TCP/GameLoop bridge, suppress native RO3 field entities on hybrid maps, and mirror rAthena monsters and NPCs into 3D with RO1→RO3 model mappings.
 - [ ] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
 - [ ] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
 - [ ] **Phase 4: RO1 Items & Drops** — Render and pick up rAthena floor drops, sync RO1 inventory/weight/zeny, and use RO1 potions/consumables.
@@ -34,7 +34,7 @@ Plans:
 - [x] 01-02-PLAN.md — Extensible RO1→RO3 monster/NPC `NPCConfig` model mapping table + unit tests (`**Executor:** gemini`)
 - [x] 01-03-PLAN.md — `GameLoop` tick-batched sync, `SessionRegistry` cleanup, warp/walk fixes, disjoint `HybridUid`, and per-session AOI mirroring (`**Executor:** claude`)
 - [x] 01-04-PLAN.md — Native RO3 field monster/MVP/NPC suppression, unbridged travel blocking, `FunctionService` gating, and `SdkEndpoints.Map` shape fix (`**Executor:** gemini`)
-- [ ] 01-05-PLAN.md — Loopback `FakeRathenaServer` fixture and automated unit/integration test suite (`**Executor:** gemini`)
+- [x] 01-05-PLAN.md — Loopback `FakeRathenaServer` fixture and automated unit/integration test suite (`**Executor:** gemini`)
 
 ### Phase 2: RO1 Combat
 **Goal**: Attack rAthena monsters in `prt_fild08` with normal attacks and observe authentic RO1 hits, misses, damage numbers, HP drain, monster death, and player death/respawn in 3D.
@@ -103,7 +103,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 4/5 | In progress | - |
+| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
 | 2. RO1 Combat | 0/0 | Not started | - |
 | 3. RO1 Progression | 0/0 | Not started | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |

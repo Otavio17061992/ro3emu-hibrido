@@ -1,0 +1,424 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Channels;
+using Ro3Emu.Server.Rathena;
+
+namespace Ro3Emu.Tests.Fixtures;
+
+/// <summary>
+/// In-process loopback TCP fake rAthena server (Login + Char + Map) speaking PACKETVER 20200401
+/// for deterministic hybrid bridge tests without live rAthena or Unity.
+/// </summary>
+internal sealed class FakeRathenaServer : IAsyncDisposable
+{
+    private readonly TcpListener _loginListener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _charListener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _mapListener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Channel<(int X, int Y)> _walks = Channel.CreateUnbounded<(int X, int Y)>();
+    private readonly Channel<uint> _nameRequests = Channel.CreateUnbounded<uint>();
+    private readonly Channel<bool> _loadEndAcks = Channel.CreateUnbounded<bool>();
+    private readonly SemaphoreSlim _mapSendLock = new(1, 1);
+
+    private readonly Task _loginLoop;
+    private readonly Task _charLoop;
+    private readonly Task _mapLoop;
+
+    private TcpClient? _activeMapClient;
+    private NetworkStream? _activeMapStream;
+
+    public int LoginPort => ((IPEndPoint)_loginListener.LocalEndpoint).Port;
+    public int CharPort => ((IPEndPoint)_charListener.LocalEndpoint).Port;
+    public int MapPort => ((IPEndPoint)_mapListener.LocalEndpoint).Port;
+
+    public uint AccountId { get; set; } = 2_000_001;
+    public uint CharId { get; set; } = 150_001;
+    public string CharName { get; set; } = "HybridHero";
+    public string StartMap { get; set; } = "prontera.gat";
+    public int StartX { get; set; } = 150;
+    public int StartY { get; set; } = 186;
+    public Func<string, string, bool> CredentialsPredicate { get; set; } = (_, _) => true;
+    public Func<FakeRathenaServer, Task>? OnLoadEndAck { get; set; }
+
+    public TaskCompletionSource<bool> MapEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public FakeRathenaServer()
+    {
+        _loginListener.Start();
+        _charListener.Start();
+        _mapListener.Start();
+        _loginLoop = Task.Run(RunLoginAsync);
+        _charLoop = Task.Run(RunCharAsync);
+        _mapLoop = Task.Run(RunMapAsync);
+    }
+
+    public static string CreateHybridDataDir(string rootDir)
+    {
+        string rathenaDir = Path.Combine(rootDir, "rathena");
+        Directory.CreateDirectory(rathenaDir);
+
+        File.WriteAllText(Path.Combine(rathenaDir, "packet_lengths_20200401.txt"), string.Join(Environment.NewLine,
+            "0x0064 55",
+            "0x007D 2",
+            "0x0080 7",
+            "0x0086 16",
+            "0x0087 12",
+            "0x0088 10",
+            "0x0091 22",
+            "0x0095 30",
+            "0x0195 102",
+            "0x035F 5",
+            "0x0360 6",
+            "0x0368 6",
+            "0x09FD -1",
+            "0x09FE -1",
+            "0x09FF -1",
+            "0x0A18 14",
+            "0x0A30 106",
+            "0x0AC4 -1",
+            "0x0AC5 156",
+            "0x0ADF 58"));
+
+        File.WriteAllText(Path.Combine(rathenaDir, "map_calibration.json"), """
+            {
+              "maps": {
+                "prontera": { "sceneEntry": 10111, "offsetX": 0, "offsetZ": 0, "ok": true },
+                "prt_fild08": { "sceneEntry": 10112, "offsetX": 0, "offsetZ": 0, "ok": true }
+              }
+            }
+            """);
+
+        return rootDir;
+    }
+
+    public async Task<(int X, int Y)> WaitForWalkAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _walks.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task WaitForLoadEndAckAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        await _loadEndAcks.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task SendRawAsync(byte[] bytes)
+    {
+        var stream = _activeMapStream ?? throw new InvalidOperationException("No active map client connected.");
+        await _mapSendLock.WaitAsync(_cts.Token);
+        try
+        {
+            await stream.WriteAsync(bytes, _cts.Token);
+            await stream.FlushAsync(_cts.Token);
+        }
+        finally
+        {
+            _mapSendLock.Release();
+        }
+    }
+
+    public void DropMapConnection()
+    {
+        try { _activeMapStream?.Dispose(); } catch (IOException) { }
+        try { _activeMapClient?.Dispose(); } catch (SocketException) { }
+        _activeMapStream = null;
+        _activeMapClient = null;
+    }
+
+    public Task SendSpawnUnitAsync(uint aid, RathenaUnitKind kind, ushort job, int x, int y, int dir, string name,
+        int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false) =>
+        SendRawAsync(BuildSpawnUnit(aid, kind, job, x, y, dir, name, speed, level, hp, maxHp, isBoss));
+
+    public Task SendIdleUnitAsync(uint aid, RathenaUnitKind kind, ushort job, int x, int y, int dir, string name,
+        int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false, byte state = 0) =>
+        SendRawAsync(BuildIdleUnit(aid, kind, job, x, y, dir, name, speed, level, hp, maxHp, isBoss, state));
+
+    public Task SendWalkingUnitAsync(uint aid, RathenaUnitKind kind, ushort job, int fromX, int fromY, int toX, int toY,
+        string name, int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false) =>
+        SendRawAsync(BuildWalkingUnit(aid, kind, job, fromX, fromY, toX, toY, name, speed, level, hp, maxHp, isBoss));
+
+    public Task SendUnitMoveAsync(uint aid, int fromX, int fromY, int toX, int toY, uint startTick = 1) =>
+        SendRawAsync(BuildUnitMove(aid, fromX, fromY, toX, toY, startTick));
+
+    public Task SendStopMoveAsync(uint aid, int x, int y) =>
+        SendRawAsync(BuildStopMove(aid, x, y));
+
+    public Task SendUnitVanishAsync(uint aid, byte vanishType = 0) =>
+        SendRawAsync(BuildUnitVanish(aid, vanishType));
+
+    public Task SendWarpAsync(string map, int x, int y) =>
+        SendRawAsync(BuildWarp(map, x, y));
+
+    // ---- PACKETVER 20200401 builders ----
+
+    public static byte[] BuildSpawnUnit(uint aid, RathenaUnitKind kind, ushort job, int x, int y, int dir, string name,
+        int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false)
+    {
+        byte[] nameBytes = Encoding.ASCII.GetBytes(name);
+        int len = 83 + nameBytes.Length;
+        byte[] p = Pkt.Make(len, 0x09FE);
+        Pkt.W16(p, 2, (ushort)len);
+        p[4] = (byte)kind;
+        Pkt.W32(p, 5, aid);
+        Pkt.W32(p, 9, aid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(13), (short)speed);
+        Pkt.W16(p, 23, job);
+        Pkt.WritePos(p, 63, x, y, dir);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(68), (short)level);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(72), maxHp);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(76), hp);
+        p[80] = (byte)(isBoss ? 1 : 0);
+        Array.Copy(nameBytes, 0, p, 83, nameBytes.Length);
+        return p;
+    }
+
+    public static byte[] BuildIdleUnit(uint aid, RathenaUnitKind kind, ushort job, int x, int y, int dir, string name,
+        int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false, byte state = 0)
+    {
+        byte[] nameBytes = Encoding.ASCII.GetBytes(name);
+        int len = 84 + nameBytes.Length;
+        byte[] p = Pkt.Make(len, 0x09FF);
+        Pkt.W16(p, 2, (ushort)len);
+        p[4] = (byte)kind;
+        Pkt.W32(p, 5, aid);
+        Pkt.W32(p, 9, aid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(13), (short)speed);
+        Pkt.W16(p, 23, job);
+        Pkt.WritePos(p, 63, x, y, dir);
+        p[68] = state;
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(69), (short)level);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(73), maxHp);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(77), hp);
+        p[81] = (byte)(isBoss ? 1 : 0);
+        Array.Copy(nameBytes, 0, p, 84, nameBytes.Length);
+        return p;
+    }
+
+    public static byte[] BuildWalkingUnit(uint aid, RathenaUnitKind kind, ushort job, int fromX, int fromY, int toX, int toY,
+        string name, int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false)
+    {
+        byte[] nameBytes = Encoding.ASCII.GetBytes(name);
+        int len = 90 + nameBytes.Length;
+        byte[] p = Pkt.Make(len, 0x09FD);
+        Pkt.W16(p, 2, (ushort)len);
+        p[4] = (byte)kind;
+        Pkt.W32(p, 5, aid);
+        Pkt.W32(p, 9, aid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(13), (short)speed);
+        Pkt.W16(p, 23, job);
+        WriteMoveData(p, 67, fromX, fromY, toX, toY);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(75), (short)level);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(79), maxHp);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(83), hp);
+        p[87] = (byte)(isBoss ? 1 : 0);
+        Array.Copy(nameBytes, 0, p, 90, nameBytes.Length);
+        return p;
+    }
+
+    public static byte[] BuildUnitMove(uint aid, int fromX, int fromY, int toX, int toY, uint startTick = 1)
+    {
+        byte[] p = Pkt.Make(16, 0x0086);
+        Pkt.W32(p, 2, aid);
+        WriteMoveData(p, 6, fromX, fromY, toX, toY);
+        Pkt.W32(p, 12, startTick);
+        return p;
+    }
+
+    public static byte[] BuildStopMove(uint aid, int x, int y)
+    {
+        byte[] p = Pkt.Make(10, 0x0088);
+        Pkt.W32(p, 2, aid);
+        Pkt.W16(p, 6, (ushort)x);
+        Pkt.W16(p, 8, (ushort)y);
+        return p;
+    }
+
+    public static byte[] BuildUnitVanish(uint aid, byte vanishType = 0)
+    {
+        byte[] p = Pkt.Make(7, 0x0080);
+        Pkt.W32(p, 2, aid);
+        p[6] = vanishType;
+        return p;
+    }
+
+    public static byte[] BuildWarp(string map, int x, int y)
+    {
+        byte[] p = Pkt.Make(22, 0x0091);
+        string gat = map.EndsWith(".gat", StringComparison.OrdinalIgnoreCase) ? map : map + ".gat";
+        Pkt.Str(p, 2, gat, 16);
+        Pkt.W16(p, 18, (ushort)x);
+        Pkt.W16(p, 20, (ushort)y);
+        return p;
+    }
+
+    public static void WriteMoveData(byte[] b, int o, int fx, int fy, int tx, int ty)
+    {
+        b[o] = (byte)(fx >> 2);
+        b[o + 1] = (byte)(((fx & 0x03) << 6) | ((fy >> 4) & 0x3F));
+        b[o + 2] = (byte)(((fy & 0x0F) << 4) | ((tx >> 6) & 0x0F));
+        b[o + 3] = (byte)(((tx & 0x3F) << 2) | ((ty >> 8) & 0x03));
+        b[o + 4] = (byte)(ty & 0xFF);
+        b[o + 5] = 0x88;
+    }
+
+    // ---- server accept loops ----
+
+    private async Task RunLoginAsync()
+    {
+        try
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                using var client = await _loginListener.AcceptTcpClientAsync(_cts.Token);
+                using var stream = client.GetStream();
+                byte[] req = await ReadExactAsync(stream, 55, _cts.Token);
+                string user = Pkt.Str(req, 6, 24);
+                string pass = Pkt.Str(req, 30, 24);
+                if (!CredentialsPredicate(user, pass))
+                {
+                    await stream.WriteAsync(Pkt.Make(26, 0x083E), _cts.Token);
+                    continue;
+                }
+                byte[] ok = Pkt.Make(224, 0x0AC4);
+                Pkt.W16(ok, 2, (ushort)ok.Length);
+                Pkt.W32(ok, 4, 111); // loginId1
+                Pkt.W32(ok, 8, AccountId);
+                Pkt.W32(ok, 12, 222); // loginId2
+                ok[46] = 1; // sex
+                Pkt.W16(ok, 68, (ushort)CharPort);
+                await stream.WriteAsync(ok, _cts.Token);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException or ObjectDisposedException) { }
+    }
+
+    private async Task RunCharAsync()
+    {
+        try
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                using var client = await _charListener.AcceptTcpClientAsync(_cts.Token);
+                using var stream = client.GetStream();
+                await ReadExactAsync(stream, 17, _cts.Token); // 0x0065 CH_ENTER
+                byte[] aidRaw = new byte[4];
+                Pkt.W32(aidRaw, 0, AccountId);
+                await stream.WriteAsync(aidRaw, _cts.Token);
+
+                byte[] pin = Pkt.Make(12, 0x08B9);
+                Pkt.W32(pin, 6, AccountId);
+                Pkt.W16(pin, 10, 0); // PIN ok
+                await stream.WriteAsync(pin, _cts.Token);
+
+                await stream.WriteAsync(Pkt.Make(6, 0x09A0), _cts.Token);
+                await ReadExactAsync(stream, 2, _cts.Token); // 0x09A1 CH_CHARLIST_REQ
+
+                byte[] page = Pkt.Make(4 + 155, 0x099D);
+                Pkt.W16(page, 2, (ushort)page.Length);
+                Pkt.W32(page, 4, CharId);
+                Pkt.W16(page, 4 + 64, 0); // Novice
+                Pkt.W16(page, 4 + 72, 1); // Lv 1
+                Pkt.Str(page, 4 + 88, CharName, 24);
+                page[4 + 118] = 0; // slot 0
+                await stream.WriteAsync(page, _cts.Token);
+
+                byte[] endPage = Pkt.Make(4, 0x099D);
+                Pkt.W16(endPage, 2, 4);
+                await stream.WriteAsync(endPage, _cts.Token);
+
+                await ReadExactAsync(stream, 3, _cts.Token); // 0x0066 CH_SELECT_CHAR
+                byte[] zone = Pkt.Make(156, 0x0AC5);
+                Pkt.W32(zone, 2, CharId);
+                Pkt.Str(zone, 6, StartMap, 16);
+                Pkt.W16(zone, 26, (ushort)MapPort);
+                await stream.WriteAsync(zone, _cts.Token);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException or ObjectDisposedException) { }
+    }
+
+    private async Task RunMapAsync()
+    {
+        try
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                var client = await _mapListener.AcceptTcpClientAsync(_cts.Token);
+                var stream = client.GetStream();
+                _activeMapClient = client;
+                _activeMapStream = stream;
+
+                await ReadExactAsync(stream, 19, _cts.Token); // 0x0436 CZ_ENTER2
+                byte[] enter = Pkt.Make(14, 0x0A18);
+                Pkt.WritePos(enter, 6, StartX, StartY, 0);
+                await SendRawAsync(enter);
+
+                await ReadExactAsync(stream, 2, _cts.Token); // 0x007D LoadEndAck
+                _loadEndAcks.Writer.TryWrite(true);
+                if (OnLoadEndAck is { } hook) await hook(this);
+                MapEntered.TrySetResult(true);
+
+                await ReadMapClientPacketsAsync(stream);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or SocketException or IOException or ObjectDisposedException) { }
+    }
+
+    private async Task ReadMapClientPacketsAsync(NetworkStream stream)
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            byte[] header = await ReadExactAsync(stream, 2, _cts.Token);
+            ushort id = BinaryPrimitives.ReadUInt16LittleEndian(header);
+            switch (id)
+            {
+                case 0x035F: // CZ_REQUEST_MOVE2 (5B total: 2 id + 3 PosDir)
+                    byte[] pos = await ReadExactAsync(stream, 3, _cts.Token);
+                    var (x, y, _) = Pkt.PosDir(pos, 0);
+                    _walks.Writer.TryWrite((x, y));
+                    break;
+                case 0x0360: // CZ_REQUEST_TIME2 (6B total)
+                    await ReadExactAsync(stream, 4, _cts.Token);
+                    break;
+                case 0x0368: // CZ_REQNAME2 (6B total)
+                    byte[] req = await ReadExactAsync(stream, 4, _cts.Token);
+                    _nameRequests.Writer.TryWrite(BinaryPrimitives.ReadUInt32LittleEndian(req));
+                    break;
+                case 0x007D: // LoadEndAck (2B total)
+                    _loadEndAcks.Writer.TryWrite(true);
+                    break;
+                default:
+                    throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "Unexpected client packet 0x{0:X4}", id));
+            }
+        }
+    }
+
+    private static async Task<byte[]> ReadExactAsync(Stream stream, int count, CancellationToken ct)
+    {
+        byte[] buf = new byte[count];
+        int offset = 0;
+        while (offset < count)
+        {
+            int n = await stream.ReadAsync(buf.AsMemory(offset, count - offset), ct);
+            if (n == 0) throw new EndOfStreamException();
+            offset += n;
+        }
+        return buf;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync();
+        DropMapConnection();
+        _loginListener.Stop();
+        _charListener.Stop();
+        _mapListener.Stop();
+        try { await Task.WhenAll(_loginLoop, _charLoop, _mapLoop); } catch (Exception) { }
+        _mapSendLock.Dispose();
+        _cts.Dispose();
+    }
+}

@@ -11,7 +11,7 @@
 - [x] **BRDG-01**: Fix `RoConnection` EOF busy-loop (`FillAsync` distinguishes socket EOF from read timeout) and harden packet framing (validate variable-length `len >= 4`, fail/log safely on unknown packet IDs instead of corrupting stream, remove static `RoConnection.Generated` and static `SessionRegistry.AccountGone`).
 - [x] **BRDG-02**: Marshal all inbound `RathenaPlayer` events onto `GameLoop` cleanly via a thread-safe per-player queue drained on tick (eliminating off-loop `PostOwned` races, `_lastWalk`/`Character` races, and `SessionRegistry._sync` lock-held disposal).
 - [x] **BRDG-03**: Fix `RathenaLink.Ro3Walked` reverse map lookup (use authoritative `player.Character.Map` instead of lossy `_rathenaMapOfScene`), fix `HybridSync` same-map warp during `SceneLoading` and grounded Y fallback, and gate hybrid overrides cleanly when `RathenaLink.Enabled` is false.
-- [ ] **BRDG-04**: Add automated unit/integration tests for `RathenaProtocol`, `RathenaLink`, `RathenaPlayer`, and `HybridSync` using a fake loopback TCP rAthena fixture in `tests/Ro3Emu.Tests` (synthetic data, runs in `dotnet test` without live rAthena or Unity).
+- [x] **BRDG-04**: Add automated unit/integration tests for `RathenaProtocol`, `RathenaLink`, `RathenaPlayer`, and `HybridSync` using a fake loopback TCP rAthena fixture in `tests/Ro3Emu.Tests` (synthetic data, runs in `dotnet test` without live rAthena or Unity).
 
 ### Phase 1: Monsters & NPCs in 3D
 
@@ -52,13 +52,13 @@
 
 | Requirement | Phase | Expected Primary Executor | Status |
 |-------------|-------|---------------------------|--------|
-| BRDG-01 | Phase 1 | Claude (protocol/framing) + Gemini (tests) | Pending |
-| BRDG-02 | Phase 1 | Claude (Rathena/GameLoop threading) | Pending |
-| BRDG-03 | Phase 1 | Gemini / Claude | Pending |
-| BRDG-04 | Phase 1 | Gemini (test harness & unit tests) | Pending |
-| UNIT-01 | Phase 1 | Claude (RO1 packet layouts) | Pending |
-| UNIT-02 | Phase 1 | Claude (GameLoop/AOI sync & UIDs) | Pending |
-| UNIT-03 | Phase 1 | Gemini (suppression following pattern) / Claude (edge cases) | Pending |
+| BRDG-01 | Phase 1 | Claude (protocol/framing) + Gemini (tests) | Complete (01-01, 01-05) |
+| BRDG-02 | Phase 1 | Claude (Rathena/GameLoop threading) | Complete (01-03, 01-05) |
+| BRDG-03 | Phase 1 | Gemini / Claude | Complete (01-03, 01-04, 01-05) |
+| BRDG-04 | Phase 1 | Gemini (test harness & unit tests) | Complete (01-05) |
+| UNIT-01 | Phase 1 | Claude (RO1 packet layouts) | Complete (01-01, 01-05) |
+| UNIT-02 | Phase 1 | Claude (GameLoop/AOI sync & UIDs) | Complete (01-03, 01-05) |
+| UNIT-03 | Phase 1 | Gemini (suppression following pattern) / Claude (edge cases) | Complete (01-04, 01-05) |
 | UNIT-04 | Phase 1 | Gemini (RO1→RO3 monster/NPC mapping table) | Complete (01-02) |
 | COMB-01 | Phase 2 | Claude (RO1 `0x0437` + combat hook) | Pending |
 | COMB-02 | Phase 2 | Claude (RO1 `0x08C8`/`0x0977` → RO3 `31100`/`31101`) | Pending |
