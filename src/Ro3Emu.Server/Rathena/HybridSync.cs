@@ -24,6 +24,7 @@ public sealed partial class HybridSync(
         if (!link.Enabled) return;
         functions.HybridMode = true;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
+        scene.HybridPortalTouched = OnPortalTouched;
         scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
         scene.HybridSuppressesNativeNpcs = s => s.Account != null && link.IsCalibratedScene(s.SceneEntry);
         sessions.AccountGone = OnAccountGone;
@@ -31,6 +32,13 @@ public sealed partial class HybridSync(
         scene.Resync.Subscribe(OnSceneResyncAsync);
         scene.Leaving.Subscribe(OnSceneLeavingAsync);
         loop.Add(this);
+    }
+
+    private void OnPortalTouched(GameSession s)
+    {
+        if (s.Account is not { } account) return;
+        if (!link.Ro3TouchedPortal(account, s.SceneEntry, s.Position.X, s.Position.Z))
+            LogNoWarpNear(log, s.Role?.Name, s.SceneEntry, s.Position.X, s.Position.Z);
     }
 
     public void Tick(GameTime time)
@@ -166,4 +174,7 @@ public sealed partial class HybridSync(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: rAthena connection of {Account} ended: {Reason}")]
     private static partial void LogDisconnected(ILogger log, string account, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: {Name} touched an RO3 portal in scene {Scene} at {X},{Z} with no rAthena warp near")]
+    private static partial void LogNoWarpNear(ILogger log, string? name, long scene, float x, float z);
 }

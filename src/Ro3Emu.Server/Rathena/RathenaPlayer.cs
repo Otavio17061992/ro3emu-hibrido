@@ -25,6 +25,17 @@ public sealed partial class RathenaPlayer : IDisposable
     private int _queued, _overflowWarned;
     private long _lastWalk = PackCell(-1, -1);
     private long _lastWalkMs;
+    private long _portalFrom = PackCell(-1, -1);
+    private long _portalHoldUntilMs;
+
+    /// <summary>rAthena npc.hpp e_job_types: JT_WARPNPC (NPC_RANGE1_START + 1) and JT_HIDDEN_WARP_NPC, the classes of
+    /// "warp" script lines. clif_spawn_unit sends them like any NPC (0x09FE/0x09FF, type 0x6).</summary>
+    public const int WarpNpcJob = 45, HiddenWarpNpcJob = 139;
+
+    /// <summary>How long, and within how many cells of where the RO3 player touched a portal, its own position reports
+    /// are ignored so they do not cancel the walk onto the RO1 warp. (inferred: the client stops at its trigger)</summary>
+    private const long PortalHoldMs = 2000;
+    private const int PortalHoldCells = 2;
 
     public RathenaChar Character { get => _character; private set => _character = value; }
     public bool Alive => _alive;
@@ -68,6 +79,7 @@ public sealed partial class RathenaPlayer : IDisposable
         long cell = PackCell(x, y);
         if (!Alive || Interlocked.Read(ref _lastWalk) == cell) return;
         long now = Environment.TickCount64;
+        if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
         if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
         Interlocked.Exchange(ref _lastWalk, cell);
         Interlocked.Exchange(ref _lastWalkMs, now);
@@ -75,6 +87,39 @@ public sealed partial class RathenaPlayer : IDisposable
         Pkt.WritePos(mv, 2, x, y, 0);
         Send(mv);
     }
+
+    /// <summary>
+    /// The RO3 player touched one of its client's portals while standing on cell (x, y): walk the rAthena character onto
+    /// the nearest RO1 warp NPC within <paramref name="reach"/> cells (CZ_REQUEST_MOVE2 0x035F to the warp's cell), so
+    /// rAthena's own OnTouch moves it and answers 0x0091. RO3's gates and RO1's warp cells overlap only in part (prontera:
+    /// RO3 trigger at 156,26 radius 2, RO3 floor down to y 24; RO1 warp 156,22 spanning y 20..24), so the RO3 player
+    /// rarely reaches the RO1 cells by walking. False when no warp of the current map is that near.
+    /// </summary>
+    public bool WalkOntoNearestWarp(int x, int y, int reach)
+    {
+        if (!Alive) return false;
+        long from = PackCell(x, y);
+        RathenaUnit? best = null;
+        int bestCells = int.MaxValue;
+        foreach (var u in Units.Values)
+        {
+            if (!u.IsNpc || u.Job is not (WarpNpcJob or HiddenWarpNpcJob)) continue;
+            int d = Cells(from, PackCell(u.X, u.Y));
+            if (d <= reach && d < bestCells) (best, bestCells) = (u, d);
+        }
+        if (best is null) return false;
+        Interlocked.Exchange(ref _portalFrom, from);
+        Interlocked.Exchange(ref _portalHoldUntilMs, Environment.TickCount64 + PortalHoldMs);
+        Interlocked.Exchange(ref _lastWalk, PackCell(best.X, best.Y));
+        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
+        Pkt.WritePos(mv, 2, best.X, best.Y, 0);
+        Send(mv);
+        return true;
+    }
+
+    /// <summary>Chebyshev distance in cells between two packed cells (rAthena's square ranges).</summary>
+    private static int Cells(long a, long b) =>
+        Math.Max(Math.Abs((int)(a >> 32) - (int)(b >> 32)), Math.Abs((int)(uint)a - (int)(uint)b));
 
     /// <summary>Asks rAthena for a unit's name (CZ_REQNAME2 0x0368); the answer comes as a <see cref="UnitNameUpdatedEvent"/>.</summary>
     public void RequestName(uint aid)

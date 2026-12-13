@@ -13,9 +13,10 @@ namespace Ro3Emu.ClientHooks
 {
     /// <summary>
     /// Hybrid (RO1 gameplay, RO3 look): the PC HUD's 12 shortcut slots (two rows, keys 1-4 Q E and 5-0) become one RO1
-    /// style row at the top of the screen, labelled F1..F12, in a light RO1 window. F1..F12 press the slot's own key, so
-    /// the game's skill and item logic is unchanged. Slots are found by their key label (a TMP text named *Key*), so the
-    /// layout does not depend on the containers' names. Off when &lt;client&gt;/ro3emu/ro1layout.off exists.
+    /// style row at the top of the screen, labelled with the game's own keys, in a light RO1 window. F1 presses the first
+    /// slot's key instead of hiding the HUD (<see cref="OnInputEvent"/>), so the game's skill and item logic is unchanged.
+    /// Slots are found by their key label (a TMP text named *Key*), so the layout does not depend on the containers'
+    /// names. Off when &lt;client&gt;/ro3emu/ro1layout.off exists.
     /// </summary>
     public static class Ro1Layout
     {
@@ -42,53 +43,39 @@ namespace Ro3Emu.ClientHooks
         private static readonly List<Slot> Slots = new List<Slot>();
         private static int _widgetId;
         private static RectTransform _bar;
-        private static Key? _pressed;
-        private static int _releaseFrame;
+        private static bool _inputHooked;
 
-        /// <summary>Every frame: F1..F12 press the slot keys.</summary>
-        public static void Keys()
+        /// <summary>
+        /// F1 is the PC client's hide-HUD key: its Lua reads Keyboard.current.f1Key (the xLua getter wrapper
+        /// Obf_R.Obf_GF.Obf_wdc in Assembly-CSharp), and hiding the HUD takes the RO1 bar with it. While the bar has slots,
+        /// a keyboard state event that holds F1 holds the first slot's key instead: the Lua never sees F1 pressed and the
+        /// slot fires through the game's own key handling. Releasing F1 releases the slot key with the next state event.
+        /// </summary>
+        private static void OnInputEvent(InputEventPtr ev, InputDevice device)
         {
-            if (Disabled || Slots.Count == 0) return;
+            if (Slots.Count == 0 || !(device is Keyboard kb) || !ev.IsA<StateEvent>()) return;
             try
             {
-                var kb = Keyboard.current;
-                if (kb == null) return;
-                if (_pressed is Key held && Time.frameCount >= _releaseFrame)
-                {
-                    Queue(kb, null, held);
-                    _pressed = null;
-                }
-                if (_pressed != null) return;
-                foreach (var s in Slots)
-                {
-                    if (!kb[Key.F1 + s.Index].wasPressedThisFrame) continue;
-                    Queue(kb, s.Key, null);
-                    _pressed = s.Key;
-                    _releaseFrame = Time.frameCount + 2;
-                    break;
-                }
+                if (!kb.f1Key.ReadValueFromEvent(ev, out float f1) || f1 < 0.5f) return;
+                kb.f1Key.WriteValueIntoEvent(0f, ev);
+                kb[KeyOf(Order[0])].WriteValueIntoEvent(1f, ev);
             }
             catch (Exception e)
             {
-                Debug.LogError("[Ro3Emu.Ro1Layout] keys: " + e);
-                Slots.Clear();
+                Debug.LogError("[Ro3Emu.Ro1Layout] F1: " + e);
+                InputSystem.onEvent -= OnInputEvent;
             }
-        }
-
-        /// <summary>The keyboard as it is, plus <paramref name="add"/>, minus <paramref name="remove"/>.</summary>
-        private static void Queue(Keyboard kb, Key? add, Key? remove)
-        {
-            var keys = new List<Key>();
-            foreach (var k in kb.allKeys)
-                if (k != null && k.isPressed && k.keyCode != remove) keys.Add(k.keyCode);
-            if (add is Key a && !keys.Contains(a)) keys.Add(a);
-            InputSystem.QueueStateEvent(kb, new KeyboardState(keys.ToArray()));
         }
 
         /// <summary>Every 10th frame: find the slots once per HUD, then keep them in the RO1 row.</summary>
         public static void Tick()
         {
             if (Disabled) return;
+            if (!_inputHooked)
+            {
+                _inputHooked = true;
+                InputSystem.onEvent += OnInputEvent;
+            }
             var widget = GameObject.Find(Widget);
             if (widget == null) { Slots.Clear(); return; }
             var safe = widget.transform.Find(SafeScreen) as RectTransform;

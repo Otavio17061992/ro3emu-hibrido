@@ -129,6 +129,22 @@ public sealed partial class RathenaLink : IDisposable
         player.FollowRo3((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), stop);
     }
 
+    /// <summary>How far (cells) from where the RO3 player touched its client's portal an RO1 warp may stand: RO3 portal
+    /// triggers reach 2 m plus the interaction range of 4 m (SceneService.Near), RO1 warps span up to 3 cells. (inferred)</summary>
+    public const int PortalReachCells = 8;
+
+    /// <summary>
+    /// The RO3 player of an account touched a portal of its client: the rAthena character walks onto the RO1 warp next to
+    /// it, and rAthena decides where it leads (0x0091, then HybridSync). False when the scene is not the character's
+    /// calibrated map or no RO1 warp is near.
+    /// </summary>
+    public bool Ro3TouchedPortal(string account, long scene, float x, float z)
+    {
+        if (Player(account) is not { } player) return false;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Ok || cal.SceneEntry != scene) return false;
+        return player.WalkOntoNearestWarp((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), PortalReachCells);
+    }
+
     public void Leave(string account)
     {
         if (_players.TryRemove(account, out var old)) old.Dispose();

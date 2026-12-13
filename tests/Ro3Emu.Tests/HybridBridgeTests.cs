@@ -206,6 +206,54 @@ public sealed class HybridBridgeTests
     }
 
     [Fact]
+    public async Task TouchingAnRo3PortalWalksTheRathenaCharacterOntoTheNearestRo1Warp()
+    {
+        string dir = NewTempDir("portal");
+        try
+        {
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prontera.gat",
+                StartX = 156,
+                StartY = 200,
+                OnLoadEndAck = async s =>
+                {
+                    // A far warp, the near one (JT_WARPNPC 45) and a near non-warp NPC
+                    await s.SendIdleUnitAsync(110003001, RathenaUnitKind.Npc, RathenaPlayer.WarpNpcJob, 120, 120, 0, "Warp#far");
+                    await s.SendIdleUnitAsync(110003002, RathenaUnitKind.Npc, RathenaPlayer.WarpNpcJob, 156, 190, 0, "Warp#prt_s");
+                    await s.SendIdleUnitAsync(110003003, RathenaUnitKind.Npc, 105, 157, 194, 0, "Guard");
+                },
+            };
+
+            await using var server = await TestServer.StartSyntheticAsync(
+                clock: TestServer.CreateFakeClock(),
+                dataDir: dir,
+                args: HybridArgs(fake));
+
+            Assert.NotNull(server.Service<SceneService>().HybridPortalTouched);
+            await using var bot = await server.InWorldAsync("PortalHero", account: "portaluser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            var link = server.Service<RathenaLink>();
+            await server.UntilAsync(() => link.Player(bot.Account!)?.Units.Count == 3, "rAthena reader should receive the three NPCs");
+
+            // prontera is calibrated to scene 10111 with no offset: RO3 metres are RO1 cells
+            Assert.False(link.Ro3TouchedPortal(bot.Account!, 10112, 156.5f, 195.5f)); // not the character's map
+            Assert.False(link.Ro3TouchedPortal(bot.Account!, 10111, 140.5f, 150.5f)); // no warp within reach
+            Assert.True(link.Ro3TouchedPortal(bot.Account!, 10111, 156.5f, 195.5f));
+            Assert.Equal((156, 190), await fake.WaitForWalkAsync(TestServer.DefaultWait));
+
+            // The RO3 player's own reports next to the portal do not cancel that walk; walking away does
+            link.Ro3Walked(bot.Account!, 10111, 156.5f, 196.5f, stop: true);
+            link.Ro3Walked(bot.Account!, 10111, 150.5f, 205.5f, stop: true);
+            Assert.Equal((150, 205), await fake.WaitForWalkAsync(TestServer.DefaultWait));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SameMapWarpDuringSceneLoadingIsQueuedAndAppliedOnSceneLoaded()
     {
         string dir = NewTempDir("samewarp");

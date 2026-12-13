@@ -430,7 +430,11 @@ public sealed partial class SceneService(
 
         // Hybrid: rAthena decides where portals lead (the RO1 warp at the same spot moves the character and HybridSync
         // brings the RO3 player along); RO3's own portal and Kafra travel would split the two worlds.
-        if (HybridOwnsTravel?.Invoke(s) == true && req.InteractionId is InteractPortal or InteractKafraTeleport) return;
+        if (HybridOwnsTravel?.Invoke(s) == true && req.InteractionId is InteractPortal or InteractKafraTeleport)
+        {
+            if (req.InteractionId == InteractPortal) HybridPortalTouched?.Invoke(s);
+            return;
+        }
         if (req.InteractionId == InteractPortal && npc!.Target is { } target)
         {
             var arrival = worldData.Map(target.Map)?.Portal(target.TravelPoint)?.Arrival;
@@ -535,6 +539,9 @@ public sealed partial class SceneService(
 
     /// <summary>Hybrid: true when the role's travel is rAthena's (set by Rathena.HybridSync).</summary>
     public Func<GameSession, bool>? HybridOwnsTravel { get; set; }
+
+    /// <summary>Hybrid: the role touched one of the client's portals; rAthena's warp next to it decides (set by Rathena.HybridSync).</summary>
+    public Action<GameSession>? HybridPortalTouched { get; set; }
 
     /// <summary>Hybrid: true on calibrated scenes where rAthena owns monsters/MVPs (set by Rathena.HybridSync).</summary>
     public Func<long, bool>? HybridSuppressesNativeSpawns { get; set; }
