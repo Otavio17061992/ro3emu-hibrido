@@ -1,6 +1,6 @@
 # Handoff: Phase 1 Live Smoke-Test Fixes — Prontera South Portal & F1 Hide-HUD
 
-Status: pendente
+Status: feito
 
 ## Fase e contexto
 
@@ -45,3 +45,36 @@ Corrigir dois problemas encontrados pelo usuário no primeiro teste ao vivo em P
 2. Apertar `F1` aciona o slot 1 sem esconder a barra de habilidades / HUD.
 3. `dotnet build src/Ro3Emu.Server/Ro3Emu.Server.csproj -c Release` (usar `-o` se o exe do usuário estiver aberto; nunca encerrar processos do usuário) com **0 avisos**; `dotnet build src/Ro3Emu.ClientTools/Ro3Emu.ClientTools.csproj -c Release -p:ClientManaged=C:/Games/Ragnarok3/ro3_Data/Managed` com **0 erros**; testes relevantes (`RathenaProtocolTests`, `HybridBridgeTests`, `CodeShapeTests`, `HookOrderTests`) passando.
 4. Commit curto em inglês sem `Co-Authored-By`, atualizar este handoff para `Status: feito` com hash do commit e resumo do que causou o bug do portal e como `F1` foi corrigido, e avisar: **"Pode voltar ao Gemini."**
+
+## Resultado (Claude)
+
+Commit `5bc40d4` (`Walk onto the RO1 warp on RO3 portal touch and map F1 to slot 1`).
+
+**Portal sul — causa:** não era pacote desconhecido nem o warp `0x0091`.
+- A tabela `packet_lengths_20200401.txt` cobre todos os pacotes que o `clif.cpp` manda nessa versão; os cabeçalhos de `packets.hpp` que faltam são variantes de versões antigas.
+- O `Player.log` do cliente mostra que o teleporte para `sc_prt_fild08_001` funcionou às 20:36:39, então o caminho `0x0091` → `HybridSync` funciona.
+- O problema é geometria:
+  - O gatilho do portal do RO3 fica em 156, 26.15, com raio 2 (`sc_prontera_001_sceneeditor.json`, TravelPoint 36).
+  - O chão andável do RO3 ao sul só vai até y 24, nas células x 154..157 (nav grid).
+  - O warp do RO1 é `prontera,156,22` com span 3,2, ou seja, y 20..24 (`npc/warps/cities/prontera.txt:24`).
+  - Só a última fileira encosta no warp. O cliente para no gatilho dele e o servidor ignorava o toque, então o teleporte dependia de sorte.
+
+**Correção do portal:**
+- Quando o cliente toca um portal do RO3 no modo híbrido (`SceneService` NpcInteraction `InteractPortal`), `HybridSync` → `RathenaLink.Ro3TouchedPortal` → `RathenaPlayer.WalkOntoNearestWarp`.
+- O personagem do rAthena anda (`0x035F`) até o NPC de warp mais próximo, a no máximo 8 células. Warps são `JT_WARPNPC` 45 ou `JT_HIDDEN_WARP_NPC` 139 em `npc.hpp`, e o rAthena os manda como unidade NPC.
+- O próprio rAthena dispara o warp. Durante 2 s, as posições do RO3 perto do portal são ignoradas para não cancelar essa caminhada.
+- Teste: `HybridBridgeTests.TouchingAnRo3PortalWalksTheRathenaCharacterOntoTheNearestRo1Warp`.
+
+**F1 — causa e correção:**
+- `Ro1Layout.Keys()` nunca era chamado, então o F1 nunca acionou o slot.
+- A Lua do cliente lê `Keyboard.current.f1Key` pelo wrapper xLua `Obf_R.Obf_GF.Obf_wdc` do `Assembly-CSharp`.
+- Agora `Ro1Layout` assina `InputSystem.onEvent`: com a barra montada, um evento de estado do teclado com F1 apertado sai com a tecla do slot 1 (`Digit1`) no lugar.
+- A Lua nunca vê o F1, então o HUD não some, e o slot 1 dispara pela lógica do próprio jogo. O `Keys()`/`Queue` morto foi removido.
+
+**Verificado:**
+- Build do servidor (`-o obj/verify-portal`, porque o servidor estava aberto): 0 avisos.
+- `Ro3Emu.ClientTools` com `ClientManaged`: 0 erros.
+- `Category!=Slow`: 1840 aprovados, 0 falhas. Inclui `RathenaProtocolTests`, `HybridBridgeTests`, `CodeShapeTests` e `HookOrderTests`.
+- Whitespace limpo nos arquivos alterados.
+
+**Falta:** teste ao vivo. Fechar o servidor e o jogo, abrir `iniciar_servidor_hibrido.bat` e `jogar_hibrido.bat` (que reaplica os hooks), andar até o portal sul e apertar F1.
