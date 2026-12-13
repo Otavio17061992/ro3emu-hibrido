@@ -1,5 +1,15 @@
 # Working on RO3Emu
 
+## Hybrid project (read first)
+
+This fork is the RO1-gameplay + RO3-visuals hybrid. Before any task read
+[docs/hybrid/BRIEF.md](docs/hybrid/BRIEF.md) (goal, architecture, roadmap) and
+[docs/hybrid/DIVISAO-IA.md](docs/hybrid/DIVISAO-IA.md): work is split between Gemini (Antigravity, default) and
+Claude (Claude Code, specialist) with handoff files in `.planning/handoffs/`. Follow it without being asked:
+Gemini marks every plan `**Executor:** gemini|claude` and writes a handoff instead of executing a `claude` plan;
+Claude starts by executing pending handoffs. In hybrid code (`src/Ro3Emu.Server/Rathena/` and the hooks it calls)
+rAthena is the source of the rules: cite the RO1 packet instead of the RO3 client file.
+
 Rules for anyone changing this repository, people and coding agents alike. [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/guide/testing.md](docs/guide/testing.md) have the details.
 
