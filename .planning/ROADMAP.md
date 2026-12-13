@@ -30,9 +30,9 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 **Plans:** 5 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Protocol framing hardening, instance `RoPacketTable`, `PACKETVER 20200401` unit parsing, and `ConnectAsync` split (`**Executor:** claude`)
+- [x] 01-01-PLAN.md — Protocol framing hardening, instance `RoPacketTable`, `PACKETVER 20200401` unit parsing, and `ConnectAsync` split (`**Executor:** claude`)
 - [x] 01-02-PLAN.md — Extensible RO1→RO3 monster/NPC `NPCConfig` model mapping table + unit tests (`**Executor:** gemini`)
-- [ ] 01-03-PLAN.md — `GameLoop` tick-batched sync, `SessionRegistry` cleanup, warp/walk fixes, disjoint `HybridUid`, and per-session AOI mirroring (`**Executor:** claude`)
+- [x] 01-03-PLAN.md — `GameLoop` tick-batched sync, `SessionRegistry` cleanup, warp/walk fixes, disjoint `HybridUid`, and per-session AOI mirroring (`**Executor:** claude`)
 - [ ] 01-04-PLAN.md — Native RO3 field monster/MVP/NPC suppression, unbridged travel blocking, `FunctionService` gating, and `SdkEndpoints.Map` shape fix (`**Executor:** gemini`)
 - [ ] 01-05-PLAN.md — Loopback `FakeRathenaServer` fixture and automated unit/integration test suite (`**Executor:** gemini`)
 
@@ -103,7 +103,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 1/5 | In progress | - |
+| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 3/5 | In progress | - |
 | 2. RO1 Combat | 0/0 | Not started | - |
 | 3. RO1 Progression | 0/0 | Not started | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |

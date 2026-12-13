@@ -1,6 +1,6 @@
 # Handoff: Phase 1 — Protocol Hardening, PACKETVER 20200401 Unit Parsing & GameLoop AOI Mirror
 
-Status: pendente
+Status: feito
 
 ## Fase e planos
 
@@ -58,3 +58,30 @@ Endurecer o framing/EOF TCP do rAthena (`RoConnection`, `RoPacketTable` por inst
 4. `dotnet format whitespace --folder` sem pendências.
 5. `01-01-SUMMARY.md` e `01-03-SUMMARY.md` criados, `.planning/ROADMAP.md` e `.planning/STATE.md` atualizados (`3/5`), e este arquivo atualizado para `Status: feito` com hash dos commits + resumo curto do que mudou e do que foi verificado no `clif.cpp`/`path.hpp`.
 6. Avisar o usuário: **"Pode voltar ao Gemini."** (o Gemini assumirá os Planos `01-04` e `01-05`).
+
+## Resultado (Claude, 2026-12-13)
+
+- **Commits:** `d8da8c6` (Plano `01-01`: Harden rAthena framing and parse PACKETVER 20200401 unit packets) e `a3261b9` (Plano `01-03`: Mirror rAthena monsters and NPCs on the game loop), ambos sem `Co-Authored-By`.
+- **O que mudou:**
+  - `RoPacketTable` agora é por instância.
+  - `RoConnection` lança exceção em EOF, em ID desconhecido e em tamanho `< 4`, e usa um buffer reaproveitável.
+  - `0x09FE`/`0x09FF`/`0x09FD` são lidos com os cabeçalhos reais (83/84/90 bytes); nomes curtos antes eram descartados.
+  - `RathenaEvent` em `ConcurrentQueue`, e os envios saem em ordem por um `Channel<byte[]>`.
+  - `ConnectAsync` foi dividido.
+  - `HybridSync` virou `IGameTicker` e drena os eventos no `GameLoop`.
+  - `HybridWorldMirror` espelha os monstros/NPCs por sessão, guarda durante o `SceneLoading` e reenvia no `Loaded`/`Resync`.
+  - IDs: `HybridUid` `(1L<<50)|(1L<<49)`.
+  - `AccountGone` é de instância e chamado fora do lock.
+  - `Ro3Walked` calibra pelo mapa do personagem.
+  - Warp no mesmo mapa durante o carregamento fica pendente; o Y vem do chão do destino.
+- **Verificado no rAthena:**
+  - `path.hpp`: direção 0=norte, sentido anti-horário (1 NO, 2 O ... 7 NE), então face RO3 = `((8-dir)&7)*45`.
+  - `clif_bl_type`: PC 0x0, mob 0x5 (0xD/0xE), NPC 0x6, NPC com sprite de mob 0xC.
+  - **`0x0086` está comentado em `packets.hpp`:** a caminhada chega como `0x09FD`, e o espelho trata `0x09FD` de unidade conhecida como caminhada.
+  - `maxHP`/`HP` vêm `-1` quando o mob não está ferido; usamos 100/100 de fallback.
+- **Verificação:**
+  - Build Release: 0 avisos, 0 erros.
+  - `HookOrderTests` + `HybridModelMapTests`: 35 ok.
+  - Suíte `Category!=Slow`: 1816 ok, 1 falha esperada, `MethodsOver80LinesOnlyGoDown` em 66/65. Agora é só por causa de `SdkEndpoints.Map` (90 linhas), que é do Plano `01-04`; `RathenaPlayer.ConnectAsync` saiu da lista.
+  - `dotnet format whitespace --folder`: nenhuma mudança de conteúdo. Neste checkout ele reescreve só as quebras de linha de ~20 arquivos não relacionados (`git diff` vazio), o que já acontecia antes; foram restaurados.
+- **Não testado ao vivo** com o cliente RO3 + rAthena. Primeiro teste manual sugerido: entrar em `prt_fild08` e ver Poring/Lunatic/Fabre/Pupa aparecerem, andarem e sumirem.
