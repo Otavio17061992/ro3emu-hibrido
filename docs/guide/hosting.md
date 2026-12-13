@@ -1,0 +1,212 @@
+# Play with friends and host a server
+
+**On Windows.** The host runs `RO3Emu.exe host`; it prints the address to share (Windows asks once whether the server
+may use the network: allow it). Friends run `RO3Emu.exe join <that address>`. For friends outside your home network,
+forward TCP ports `5380`, `20000` and `33100` on your router to the host and share your public IP. Party voice chat
+is off unless the host adds `--voice-port 33101` (any free port); then forward that port too.
+
+**On Linux.** Download **`RO3Emu-server-linux-x64.tar.gz`**, extract it and run `server.sh`; nothing to install:
+
+```bash
+./server.sh --client /path/to/ROO_PC --host <public IP> --gm <your account>     # a game folder copied from Windows
+./server.sh --download /srv/ro3/ROO_PC --host <public IP> --gm <your account>   # or only the files it needs, from Genesis
+./server.sh --service ...                                                       # install it as a systemd service
+```
+
+Open TCP `5380`, `20000` and `33100`, and the voice port if you turn voice on with `--voice-port 33101`.
+
+**Good to know**
+- **GM commands** (`!help` in chat) are on for every account when you play on your own PC. A hosted server gives them
+  only to the accounts you name with `--gm` ([GM access](gm-access.md)).
+- **Web panel:** a website for your players (account, characters, who's online, rankings) and for you (accounts,
+  bans, server numbers) on port `5381`. Open that port too, or put it behind https ([web panel](panel.md)). Admins are
+  the accounts you name with `--gm`. `--panel-port <n>` moves it, `--no-panel` turns it off (RO3Emu.exe and
+  `server.sh`).
+- **Updates:** the web panel's Server control shows the installed version against the newest release, downloads and
+  checks one, and, under systemd (`./server.sh --service`) or a Windows service wrapper, installs it or rolls it back
+  through a planned restart with a database backup first. In a terminal, under RO3Emu.exe or in Docker it downloads
+  and checks, then lists the steps ([web panel, Updates](panel.md#updates)).
+- **Not as root:** `server.sh` refuses to run as root (`--allow-root` overrides it); run it as an ordinary user, and
+  `--service` asks for sudo only to install the unit. The unit runs with `NoNewPrivileges`, `ProtectSystem=strict`,
+  `ProtectHome=read-only` and a private `/tmp`: the server can write only inside the folder you extracted (its
+  single-file build unpacks to `.net` there) and to a `/tmp` of its own. A data dir elsewhere
+  (`Ro3Emu__DataDir`) needs `ReadWritePaths=<that dir>` in a drop-in. The data dir and its private files (the gate
+  key, the database, the backups, the operator token) are readable only by the server's user: modes 0700 and 0600 on
+  Linux, an access list of that user, SYSTEM and the Administrators on Windows. Your own scripts send
+  that token (`data/operator.token`) to the loopback tools ([GM access](gm-access.md#the-loopback-tool)).
+- **Bug reports from players:** the Feedback button in the game menu or `/bug <text>` in chat ([feedback](feedback.md)), optionally posted to a Discord channel.
+- **Monsters that attack on sight as in RO1** (on by default, as a trial): set `Ro3Emu__Ro1AggressiveMonsters=false` (or
+  `"Ro1AggressiveMonsters": false` under `Ro3Emu` in `appsettings.json`) to turn it off. The field monsters whose Ragnarok Online 1
+  counterpart is aggressive then attack players they see, like the few that already do. This follows RO1
+  (rAthena's monster database), not the original RO3 server. RO3 mixes levels on one map (Payon Forest: Greatest
+  Generals at 55 among Horns at 16, on the level 16 story's path), so such a monster stays passive, as in the client,
+  on an open field whose own spawns hold a common monster (at least 10% of them) more than
+  `Ro3Emu__Ro1AggressiveMaxLevelGap` levels below it (default 15; `0` turns the gate off). Dungeons, towns, Territory
+  War sandboxes, story and team rooms, bosses and MVPs, and monsters a map's spawns do not place keep the RO1 behaviour.
+- **Pets walking beside their owner** (off by default, as in the client): `Ro3Emu__PetWorldFollower=true` shows the pet
+  of the active setup plan in the field next to its owner. The client draws a deployed pet only while its guardian skill
+  plays; the walking pet is the emulator's own (inferred).
+- **Night look** (not the original game, off by default): `Ro3Emu__NightCycle=true` makes each player's client draw a
+  dark layer over towns and fields by the player's own PC clock (dusk 17-19, night 19-05, dawn 05-06), never in
+  dungeons, raids or story scenes. GMs can try it with `!day`, `!dusk`, `!night`, `!dawn` and `!time`
+  ([night look](../systems/night-cycle.md)).
+- **Overhead guild names and emblems on all maps** (off by default, as in the client): `Ro3Emu__GuildOverheadAllMaps=true`
+  lifts the client's 3-map limit so overhead guild names and emblems appear on every map instead of only the three
+  configured maps.
+- **Faster recovery while meditating** (not the original game, off by default): `Ro3Emu__MeditationRecoveryPercent=300`
+  makes a player meditating out of combat (the Meditate emote) recover 300% of its normal HP and SP per 5 s tick. The
+  client gives meditation no recovery of its own; accepted values are 100 (the original) to 1000.
+- **Bag sync while farming** (server tuning, on by default): a kill that only adds to currencies and existing stacks,
+  and the Pass EXP it brings, sends its bag update (5009) once the player has not killed for 2 s, at the latest 15 s after
+  the first held kill, instead of once per kill: the client re-runs its bag listeners on every 5009, which stalled each
+  kill for about 100 ms. Gear drops and every other bag change still sync at once. `Ro3Emu__KillBagSyncMs` (0 to 10000,
+  `0` one update per kill) and `Ro3Emu__KillBagSyncMaxMs` (0 to 60000) change the two times.
+- **A bonus of its own for each pet faction** (not the original game, off by default): the client gives all four
+  factions the same bonus (PublicParamConfig `PetCampDestinyAttribute`, max HP +15%) for 3 deployed fight pets of one
+  faction. `Ro3Emu:PetCampAttributes` sets a faction's own bonus by its PetBaseConfig `_iCamp`, as AttributeConfig id to
+  value in 1/10000 (0 to 10000), the way that row holds them, e.g. `Ro3Emu__PetCampAttributes__2__1011=1500`. A faction
+  left out keeps the client's row. The login sends the lists to the client hook (needs the patched client of this
+  release), so the pet panels show the bonus the server applies.
+- **Backups:** the database is backed up to `data/backups/` at start and every 6 hours (newest 20 kept). All but the
+  newest two are gzip-compressed (`.db.gz`, about a quarter of the size); `Ro3Emu.Server --restore-backup` takes either
+  kind. `Ro3Emu__Backup__Keep`, `Ro3Emu__Backup__IntervalHours` and `Ro3Emu__Backup__Uncompressed` (or `Backup` under
+  `Ro3Emu` in `appsettings.json`) change the three numbers; `Uncompressed` equal to `Keep` compresses nothing, and `0`
+  compresses every scheduled copy right after its check (a copy made for an update or from the panel stays plain).
+  `Ro3Emu__Backup__AtHour` (0-23, local time; default `-1`) makes the scheduled copy once a day at that hour instead.
+  A backup leaves 1 GB free for the live database (`Ro3Emu__Backup__ReserveMegabytes`): when the disk is short it removes
+  the oldest copies (never the newest two), or skips the backup and logs it as critical. `Ro3Emu__Backup__MaxTotalMegabytes`
+  (default `0`, unlimited) caps the total size of completed backups in `data/backups/` by pruning the oldest copies past
+  the newest two. From 4 GB (`Ro3Emu__Backup__BigDatabaseMegabytes`, 0 turns this off) a restart makes no copy while the
+  newest is younger than the interval, and scheduled copies are integrity checked once a day
+  (`Ro3Emu__Backup__BigDatabaseCheckHours`).
+- **Startup integrity check:** on startup `AccountStore` runs `PRAGMA quick_check(5)` before opening the writer
+  (`Ro3Emu__StartupIntegrityCheck`, default `true`). Set `Ro3Emu__StartupFullIntegrityCheck=true` (default `false`) to
+  run a full `PRAGMA integrity_check(5)` instead.
+- **Writer cache:** the database writer keeps a 256 MB SQLite page cache (`Ro3Emu__WriterCacheMegabytes`). On a realm of
+  several GB a smaller one misses on the receipt, ledger and item indexes, and every miss is a disk read inside a write
+  that other saves wait behind. `/ro3emu/metrics` shows where the writer spends its time (`database.routedAccess.writerByLabel`).
+- **Loop profile in the log:** every 10 minutes (`Ro3Emu__LoopProfileLogMinutes`, `0` off) the server logs where the game
+  loop spent that interval: busy share, tick p50/p99, overruns, CPU, gen2 GC and memory, then the tickers, messages and
+  work items (await continuations and posted work, by the method they run) that took the most loop time, and the loop's
+  waits on the database. Attach a few of these lines to a performance report: they show what grew with uptime or players.
+- **Database size:** every reward, purchase and activity writes a receipt so a lost or repeated request is never paid
+  twice. A retry comes within seconds, so receipts older than a day are trimmed to their hashes every hour, in small
+  batches that run only while no game save is waiting (`Ro3Emu__ReceiptRetention__Days`, 1, `__BatchSize`, `__IntervalMinutes`; `Days` 0 keeps them whole).
+  `Ro3Emu__ReceiptRetention__LedgerDays` (3) rolls `economy_entry` rows older than that into `economy_daily_aggregate` and,
+  per character or other owner, into `economy_owner_daily_aggregate`, then prunes the raw legs: the panel's economy totals,
+  a character's totals and the suspicion window keep counting them, and only the row-level detail (counterparty, exact
+  time) stops at that age. `Ro3Emu__ReceiptRetention__MailDays` (2) extracts compact replay keys into
+  `mail_delivery_replay` before compacting older `mail/*` receipt payloads. `Ro3Emu__ReceiptRetention__ExpireDays` (3)
+  then deletes old single-use receipts whole (monster kills, quest awards of closed days, gathering): none can come back,
+  and the ledger audit counts the deleted ones. `0` turns each of these off. The
+  `retention` block of `/ro3emu/metrics/persistence` shows how far behind compaction and pruning are and how much of the
+  file is free, and the log warns when either falls more than a day behind its window. The space
+  freed is reused. A realm created by this version returns it to the disk as retention goes (SQLite's incremental
+  auto-vacuum, a few MB per hourly run). An older file keeps its size until it is shrunk once: stop the server and run
+  `Ro3Emu.Server --vacuum` (with the same config arguments as the server). It writes a compact copy in incremental mode,
+  checks it and swaps it in like `--restore-backup`, keeping the previous file in `data/restore-saved/`; it needs about
+  twice the used part of the file free. A database that grew with monster kills before the child results were trimmed
+  too (#473) is cleaned the same way after the update: the first runs trim the old receipts in the background, then
+  `--vacuum` gives the space back. A clean stop also lets the next start skip its integrity check
+  (`Ro3Emu__StartupIntegrityCheckAfterCleanShutdown=true` checks every time); after a crash or a restore it always runs.
+- **Stopping with players online**: a stop (Ctrl+C, `systemctl stop`, the panel, `POST /ro3emu/shutdown`) logs every
+  online character out and saves it before the process exits. Logouts run at roughly 80 a second, so a full realm
+  takes a while; the log reports how many are left every 5 seconds. `Ro3Emu__ShutdownDrainSeconds` (120, from 5 to
+  3600) bounds the whole wait; a stop that runs out of time exits without the clean-shutdown marker, and the
+  characters still logging out keep only their last periodic save. A service manager must allow that bound plus 30
+  seconds: the unit `./server.sh --service` writes sets `TimeoutStopSec=180`; raise it with the setting.
+- **Test realm switches** (not the original game, off by default): `Ro3Emu__Testing__AlwaysOpen=true` opens every
+  To-Do activity at any hour of any weekday (Survivor Battle, Dragon Coffin Island, Ilmata, the bonfire, Festival
+  Invitation, Wedding Crashers, Hunting Challenge, Mock Battle, the Commendation Vault...), each repeating back to back
+  with its own length. `Ro3Emu__Testing__UnlimitedRewards=true` lets the weekly and daily reward counts never run out:
+  Realm of the Gods and Phantom Realm rewards, MVP rewards, the Commendation Vault's extra awards and Dodo's Request.
+  (`"Testing": { "AlwaysOpen": true }` under `Ro3Emu` in `appsettings.json` does the same.) The server warns at startup
+  while one is on. A GM turns them on or off without a restart: `!testing alwaysopen on|off`, `!testing unlimited
+  on|off`, `!testing reset`, `!testing` to show them; that change lasts until the next start. The Guild League and the
+  Territory Wars keep their calendars (`!league`, `!siege open`, `!twpoint`). Details:
+  [activities](../systems/activities.md#test-realm-switches-ro3emutesting).
+  `Ro3Emu__Testing__WriterCommitDelayMs=<ms>` is for load tests only: every database commit waits that long, as on a
+  slow disk. Leave it at 0 on a realm people play on. `Ro3Emu__Testing__VerifyStatsCache=true` is for the test suite:
+  it rebuilds every reused stat sheet to check it, which costs a full build per use.
+- **One session per account:** a second login takes over from the first. The client runs one instance per PC;
+  `Ro3Emu.BotCli` can stand in for extra players when you test alone.
+
+| Hardware | Minimum | Measured target (500 players) |
+|---|---|---|
+| CPU | 2 cores | at most 2 cores used by the server |
+| RAM | 2 GB | at most 2 GB working set |
+| Disk | 3 GB plus the game | SSD recommended |
+
+## Running a public test server
+
+A server strangers can reach (a closed test, an open beta) wants a few protections that a server among friends does
+not. Each is an option and off by default, so a plain `host` or `server.sh` install behaves as before.
+
+| Option | Default | What it does |
+|---|---|---|
+| `Ro3Emu:RefuseUnknownAccounts` | `false` | a game login with a name that has no account is refused instead of creating the account: accounts come only from the web panel's sign-up |
+| `Ro3Emu:ChatFlood:Enabled` | `false` | chat flood protection for every account not in `Ro3Emu:GmAccounts` (GMs are exempt) |
+| `Ro3Emu:ChatFlood:WindowSeconds` | `10` | the window the two line budgets count in |
+| `Ro3Emu:ChatFlood:OpenLines` | `5` | lines per window on world, map, recruitment and the other open channels |
+| `Ro3Emu:ChatFlood:PrivateLines` | `10` | lines per window on whispers, party, guild and friend-group chat, counted apart |
+| `Ro3Emu:ChatFlood:DuplicateSeconds` | `30` | a line with the same text (case and spaces aside) to the same channel or player within this time is dropped; `0` turns it off |
+| `Ro3Emu:ChatFlood:MuteSeconds` | `60` | going past a budget mutes the account for this long, on every channel, across relogs |
+| `Ro3Emu:ChatCooldowns` | empty (the client's) | the seconds the client waits between two lines on a channel, by ChatChannelConfig `_iID`: `1` world (client 10 s), `2` guild (5 s), `3` party (3 s), `4` nearby (15 s), `5` whisper (0), `6` build (15 s), `7` tree hollow (10 s), `8` recruit (0), `10` tavern (5 s), `11` ritual (5 s); 0 to 3600, e.g. `Ro3Emu__ChatCooldowns__2=0` and `Ro3Emu__ChatCooldowns__3=0`. Sent on login to the client hook (needs the patched client of this release); `AntiCheat:ChatLines` and `ChatFlood` still limit the lines |
+| `Ro3Emu:Panel:SignUpsPerAddressPerDay` | `0` (no limit) | accounts the panel's sign-up creates for one client address (an IPv6 one by its /64) in any 24 hours |
+| `Ro3Emu:Panel:SignUpsPerHour` | `0` (no limit) | accounts the sign-up creates in any hour from all addresses together, a brake on a sign-up flood from many addresses |
+
+**Accounts.** With `RefuseUnknownAccounts` an unknown name gets the client's own "Incorrect Username or Password"
+popup, the same as a wrong password: the client words no other login refusal, and it cannot show a text from the
+server there. The server log says `refused, no such account`. So tell your players the sign-up address
+(`https://<panel>/register`) wherever they find you. The server warns at startup when the panel or its sign-up is
+off, since no account could then be made. Accounts that already exist keep working.
+
+**Chat flood.** The chat budgets stay above the client's own channel cooldowns (world: one line per 5 seconds), so a
+player typing normally never meets them. A refused line is shown to nobody. A repeated line just does not go out. When
+a mute starts, and on each line tried during it, the player gets the client's own notice "You have been muted until
+..." with the end time, in their local time. Dropped lines count against the budget too, so a script that keeps
+resending is muted. Mutes are kept in memory: a server restart lifts them. Bans stay on the panel (Admin, Accounts).
+
+**Sign-up limits.** A taken name or a refused sign-up does not use the budget, only an account actually created. The
+panel's existing limit still applies on top: `Ro3Emu:LoginAttemptsPerMinute` credential checks (sign-up, login,
+password change) per address and minute. Behind a reverse proxy the panel needs `Ro3Emu:Panel:TrustedProxies` to see
+the real client address, or every visitor shares the proxy's address and its budget. There is no proof-of-work or
+CAPTCHA: the page allows only its own scripts and a plain-http panel has no browser crypto to build one on, so the
+per-address and hourly limits do that job.
+
+**Example.** A closed test with the panel behind a TLS proxy (nginx on port 8443, [Behind nginx with
+https](panel.md#behind-nginx-with-https)) at `https://playnusky.com:8443`. With the unit `server.sh --service`
+installs, put this in `/etc/systemd/system/ro3emu.service.d/closed-test.conf`:
+
+```ini
+[Service]
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=Ro3Emu__GmAccounts__0=your-admin-login
+Environment=Ro3Emu__RefuseUnknownAccounts=true
+Environment=Ro3Emu__Panel__Enabled=true
+Environment=Ro3Emu__Panel__Registration=true
+Environment=Ro3Emu__Panel__BindAddress=127.0.0.1
+Environment=Ro3Emu__Panel__TrustedProxies__0=127.0.0.1
+Environment=Ro3Emu__Panel__SignUpsPerAddressPerDay=3
+Environment=Ro3Emu__Panel__SignUpsPerHour=30
+Environment=Ro3Emu__ChatFlood__Enabled=true
+```
+
+then `sudo systemctl daemon-reload && sudo systemctl restart ro3emu`. Players sign up at
+`https://playnusky.com:8443/register` and log in to the game with that account; the chat numbers above are the
+defaults (`Environment=Ro3Emu__ChatFlood__OpenLines=3` and so on to change one).
+
+## Purchase links
+
+The game's recharge, shop top-up and monthly-card buttons open Genesis' payment page. RO3Emu never sends a
+player there: a payment made there reaches Genesis, not your server. Without any option the buttons open
+nothing. To send players to your own page (donations, a store), give its address every time you patch the game:
+
+```
+RO3Emu.exe join 203.0.113.10 --purchase-url https://example.com/donate
+```
+
+`start` and `host` take the option too. Only an `http` or `https` address is accepted. The patcher writes it into the
+client hooks it installs; the redirect sits on `UnityEngine.Application.OpenURL`, the call every one of those buttons
+ends in (`OpenUrlPatch`, `Ro3Emu.ClientHooks.UrlRewrite`).
+

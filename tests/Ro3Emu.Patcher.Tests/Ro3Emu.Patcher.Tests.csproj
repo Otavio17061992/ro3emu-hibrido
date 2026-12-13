@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ro3Emu.Patcher\Ro3Emu.Patcher.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The launcher itself is a WPF exe, which a Linux test run cannot build. -->
+    <Compile Include="..\..\src\Ro3Emu.Launcher\GitHubReleases.cs" Link="Launcher\GitHubReleases.cs" />
+    <!-- ClientTools embeds ClientHooks (needs the game client to build), so test its key-loading policy directly. -->
+    <Compile Include="..\..\src\Ro3Emu.ClientTools\SigningKeyLoader.cs" Link="ClientTools\SigningKeyLoader.cs" />
+  </ItemGroup>
+
+</Project>
