@@ -10,8 +10,8 @@ namespace Ro3Emu.Server.Rathena;
 /// <see cref="RathenaLink.Ro3Walked"/> from RoleSessionService.WalkAsync. Nothing is subscribed when the link is off.
 /// </summary>
 public sealed partial class HybridSync(
-    RathenaLink link, HybridWorldMirror mirror, GameLoop loop, SessionRegistry sessions, SceneService scene, WorldData worldData,
-    ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
+    RathenaLink link, HybridWorldMirror mirror, GameLoop loop, SessionRegistry sessions, SceneService scene,
+    WorldData worldData, FunctionService functions, ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
 {
     /// <summary>Events drained per session and tick (20 Hz): a burst of rAthena packets cannot stall the loop.</summary>
     public const int MaxEventsPerTick = 256;
@@ -22,7 +22,10 @@ public sealed partial class HybridSync(
     public void Initialize()
     {
         if (!link.Enabled) return;
+        functions.HybridMode = true;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
+        scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
+        scene.HybridSuppressesNativeNpcs = s => s.Account != null && link.IsCalibratedScene(s.SceneEntry);
         sessions.AccountGone = OnAccountGone;
         scene.Loaded.Subscribe(OnSceneLoadedAsync);
         scene.Resync.Subscribe(OnSceneResyncAsync);

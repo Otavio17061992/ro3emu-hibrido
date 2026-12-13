@@ -101,6 +101,7 @@ public sealed partial class WorldCoreService
     /// </summary>
     private async Task<bool> WingJumpAsync(GameSession s, long scene)
     {
+        if (this._scene.HybridOwnsTravel?.Invoke(s) == true) return false;
         if (_worldData.Map(scene) is not { } map) return false;
         if (scene != s.SceneEntry) return await this._scene.EnterSceneAsync(s, scene, map.KafraArrival);
         var spots = await _worldData.RandomSpotsAsync(map, scene);

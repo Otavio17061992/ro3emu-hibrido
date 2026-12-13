@@ -292,9 +292,9 @@ public sealed partial class RoleSessionService(
             {
                 sceneEntry = at.Scene;
                 placed = point;
-                log.LogInformation("Hybrid: {Name} placed from rAthena {Map} {CX},{CY} -> scene {Scene} {X},{Z}", role.Name, ro1.Map, ro1.X, ro1.Y, at.Scene, point.X, point.Z);
+                LogHybridPlaced(log, role.Name, ro1.Map, ro1.X, ro1.Y, at.Scene, point.X, point.Z);
             }
-            else log.LogWarning("Hybrid: rAthena map {Map} {CX},{CY} has no RO3 place; {Name} keeps its RO3 position", ro1.Map, ro1.X, ro1.Y, role.Name);
+            else LogHybridUnmapped(log, ro1.Map, ro1.X, ro1.Y, role.Name);
         }
         var arrival = placed ?? scene.LoginPoint(sceneEntry, new Vec3 { X = role.X, Y = role.Y, Z = role.Z }, role.Face);
         session.WorldState.SceneRecoveryRequired = false;
@@ -601,4 +601,10 @@ public sealed partial class RoleSessionService(
     }
 
     internal ulong NowMs() => (ulong)clock.GetUtcNow().ToUnixTimeMilliseconds();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: {Name} placed from rAthena {Map} {CX},{CY} -> scene {Scene} {X},{Z}")]
+    private static partial void LogHybridPlaced(ILogger logger, string name, string map, int cx, int cy, long scene, float x, float z);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Hybrid: rAthena map {Map} {CX},{CY} has no RO3 place; {Name} keeps its RO3 position")]
+    private static partial void LogHybridUnmapped(ILogger logger, string map, int cx, int cy, string name);
 }

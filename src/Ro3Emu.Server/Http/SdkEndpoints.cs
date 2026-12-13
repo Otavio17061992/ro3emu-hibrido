@@ -45,93 +45,98 @@ public static partial class SdkEndpoints
     public static void Map(WebApplication app)
     {
         app.MapGet(GateKeyPath, (Net.GateCrypto crypto) => Results.Text(crypto.PublicKeyPem, "application/x-pem-file"));
-
-        app.MapPost(LoginPath, async (HttpRequest request, CredentialLimiter limiter, AccountStore accounts, Ro3Emu.Panel.IPanelOperations panel,
-            IOptions<ServerOptions> options, ILogger<AccountStore> log, Rathena.RathenaLink rathena) =>
-        {
-            if (!limiter.TryAcquire(request.HttpContext)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-            if (!request.HasFormContentType) return Results.StatusCode(StatusCodes.Status400BadRequest);
-            IFormCollection form;
-            try { form = await request.ReadFormAsync(LoginForm); }
-            catch (InvalidDataException) { return Results.StatusCode(StatusCodes.Status400BadRequest); }
-            string identity = form["identity"].ToString().Trim();
-            string credential = form["credential"].ToString();
-            if (identity.Length == 0 || credential.Length == 0 || credential.Length > MaxCredential)
-            {
-                return Results.Json(new { code = 401 });
-            }
-            // A name only becomes an account when it meets the rule every new account meets (the panel's too); an
-            // existing account logs in whatever its name.
-            // In-process players' accounts (Ro3Emu:SoloWorld) are never signed in to, nor registered from here.
-            if (AccountStore.IsBotAccount(identity)) return Results.Json(new { code = 401 });
-            bool register = !options.Value.RefuseUnknownAccounts && Ro3Emu.Panel.AccountNames.Problem(identity) == null;
-            // Hybrid: the rAthena login server decides; an accepted rAthena account gets (or reuses) the RO3 account
-            // of the same name and password.
-            if (rathena.Enabled)
-            {
-                var accepted = await rathena.CheckLoginAsync(identity, credential);
-                log.LogInformation("rAthena login {Identity}: {Accepted}", Micro.MicroServiceRouter.Clip(identity), accepted?.ToString() ?? "unreachable");
-                if (accepted != true) return Results.Json(new { code = 401 });
-                register = true;
-            }
-            var (result, account) = await accounts.SignInAsync(identity, credential, register);
-            string logged = Micro.MicroServiceRouter.Clip(account);
-            if (result != AccountStore.LoginResult.Unknown) log.LogInformation("SDK login {Identity}: {Result}", logged, result);
-            else if (options.Value.RefuseUnknownAccounts) LogUnknownRefused(log, logged);
-            else LogBadNameRefused(log, logged);
-            // A banned account answers like a wrong password (inferred: the client has no ban code we know). So does a
-            // name without an account when the game may not create it: code 401 is the only refusal the client words
-            // (MetaSDKUtil maps it to 10630000002, UI_Sys_LoginWidgetBaseCtrl._loginCallBack shows UIWords 15012
-            // "Incorrect Username or Password"); any other code shows 15023 "Unknown error occurred during login".
-            if (result is AccountStore.LoginResult.BadPassword or AccountStore.LoginResult.Banned or AccountStore.LoginResult.Unknown)
-            {
-                return Results.Json(new { code = 401 });
-            }
-            accounts.RecordTypedName(account, identity);
-            if (rathena.Enabled) rathena.Remember(account, identity, credential);
-            // The account's login history on the web panel (the address only where the operator keeps addresses).
-            await panel.RecordLoginAsync(account, "game", limiter.ClientAddress(request.HttpContext));
-            return Results.Json(new { code = 0, data = new { token = await accounts.IssueSdkTokenAsync(account) } });
-        });
-
-        app.MapGet(ServerListPath, (HttpContext context, IOptions<ServerOptions> options, TimeProvider clock) =>
-        {
-            var o = options.Value;
-            string host = GateHost(context.Request.Host.Host, o.PublicHost);
-            string microGate = $"{host}:{o.MicroGatePort}";
-            string gameGate = $"{host}:{o.GameGatePort}";
-            int utcOffsetSeconds = checked((int)clock.LocalTimeZone.GetUtcOffset(clock.GetUtcNow()).TotalSeconds);
-            // `ext` is a JSON string that Lua decodes and uses as the cluster entry (LC_LoginManager._GetAreaListCallback).
-            // playbook_id 0 = base pack (installed; other ids pop a download dialog), season 1 = "Beginner Season" tab,
-            // area numbers must stay numeric, big_area per area becomes regionID in role create (spec-login-flow §2, §11).
-            // Genesis clients use utc_offset_seconds for every displayed civil time; without it their fallback is UTC-3.
-            var ext = JsonSerializer.Serialize(new
-            {
-                playbook_id = 0,
-                season = 1,
-                is_cross_area = false,
-                need_in_white = false,
-                utc_offset_seconds = utcOffsetSeconds,
-                tz = clock.LocalTimeZone.Id,
-                areas = new[] { new { area = AreaId, name = o.AreaName, big_area = BigArea } },
-            });
-            var body = new
-            {
-                code = 0,
-                data = new
-                {
-                    big_area = BigArea,
-                    gate_address = new[] { microGate },
-                    ms_gate = new[] { microGate },
-                    clusters = new[]
-                    {
-                        new { cluster_id = o.ClusterId, name = o.ClusterName, state = 1, game_gate = new[] { gameGate }, ext },
-                    },
-                },
-            };
-            return Results.Text(RecoveryJsonPrefix + JsonSerializer.Serialize(body), "text/plain");
-        });
+        app.MapPost(LoginPath, HandleLoginAsync);
+        app.MapGet(ServerListPath, HandleServerList);
     }
+
+    private static async Task<IResult> HandleLoginAsync(HttpRequest request, CredentialLimiter limiter, AccountStore accounts,
+        Ro3Emu.Panel.IPanelOperations panel, IOptions<ServerOptions> options, ILogger<AccountStore> log, Rathena.RathenaLink rathena)
+    {
+        if (!limiter.TryAcquire(request.HttpContext)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        if (!request.HasFormContentType) return Results.StatusCode(StatusCodes.Status400BadRequest);
+        IFormCollection form;
+        try { form = await request.ReadFormAsync(LoginForm); }
+        catch (InvalidDataException) { return Results.StatusCode(StatusCodes.Status400BadRequest); }
+        string identity = form["identity"].ToString().Trim();
+        string credential = form["credential"].ToString();
+        if (identity.Length == 0 || credential.Length == 0 || credential.Length > MaxCredential)
+        {
+            return Results.Json(new { code = 401 });
+        }
+        // A name only becomes an account when it meets the rule every new account meets (the panel's too); an
+        // existing account logs in whatever its name.
+        // In-process players' accounts (Ro3Emu:SoloWorld) are never signed in to, nor registered from here.
+        if (AccountStore.IsBotAccount(identity)) return Results.Json(new { code = 401 });
+        bool register = !options.Value.RefuseUnknownAccounts && Ro3Emu.Panel.AccountNames.Problem(identity) == null;
+        // Hybrid: the rAthena login server decides; an accepted rAthena account gets (or reuses) the RO3 account
+        // of the same name and password.
+        if (rathena.Enabled)
+        {
+            var accepted = await rathena.CheckLoginAsync(identity, credential);
+            LogRathenaLogin(log, Micro.MicroServiceRouter.Clip(identity), accepted?.ToString() ?? "unreachable");
+            if (accepted != true) return Results.Json(new { code = 401 });
+            register = true;
+        }
+        var (result, account) = await accounts.SignInAsync(identity, credential, register);
+        string logged = Micro.MicroServiceRouter.Clip(account);
+        if (result != AccountStore.LoginResult.Unknown) log.LogInformation("SDK login {Identity}: {Result}", logged, result);
+        else if (options.Value.RefuseUnknownAccounts) LogUnknownRefused(log, logged);
+        else LogBadNameRefused(log, logged);
+        // A banned account answers like a wrong password (inferred: the client has no ban code we know). So does a
+        // name without an account when the game may not create it: code 401 is the only refusal the client words
+        // (MetaSDKUtil maps it to 10630000002, UI_Sys_LoginWidgetBaseCtrl._loginCallBack shows UIWords 15012
+        // "Incorrect Username or Password"); any other code shows 15023 "Unknown error occurred during login".
+        if (result is AccountStore.LoginResult.BadPassword or AccountStore.LoginResult.Banned or AccountStore.LoginResult.Unknown)
+        {
+            return Results.Json(new { code = 401 });
+        }
+        accounts.RecordTypedName(account, identity);
+        if (rathena.Enabled) rathena.Remember(account, identity, credential);
+        // The account's login history on the web panel (the address only where the operator keeps addresses).
+        await panel.RecordLoginAsync(account, "game", limiter.ClientAddress(request.HttpContext));
+        return Results.Json(new { code = 0, data = new { token = await accounts.IssueSdkTokenAsync(account) } });
+    }
+
+    private static IResult HandleServerList(HttpContext context, IOptions<ServerOptions> options, TimeProvider clock)
+    {
+        var o = options.Value;
+        string host = GateHost(context.Request.Host.Host, o.PublicHost);
+        string microGate = $"{host}:{o.MicroGatePort}";
+        string gameGate = $"{host}:{o.GameGatePort}";
+        int utcOffsetSeconds = checked((int)clock.LocalTimeZone.GetUtcOffset(clock.GetUtcNow()).TotalSeconds);
+        // `ext` is a JSON string that Lua decodes and uses as the cluster entry (LC_LoginManager._GetAreaListCallback).
+        // playbook_id 0 = base pack (installed; other ids pop a download dialog), season 1 = "Beginner Season" tab,
+        // area numbers must stay numeric, big_area per area becomes regionID in role create (spec-login-flow §2, §11).
+        // Genesis clients use utc_offset_seconds for every displayed civil time; without it their fallback is UTC-3.
+        var ext = JsonSerializer.Serialize(new
+        {
+            playbook_id = 0,
+            season = 1,
+            is_cross_area = false,
+            need_in_white = false,
+            utc_offset_seconds = utcOffsetSeconds,
+            tz = clock.LocalTimeZone.Id,
+            areas = new[] { new { area = AreaId, name = o.AreaName, big_area = BigArea } },
+        });
+        var body = new
+        {
+            code = 0,
+            data = new
+            {
+                big_area = BigArea,
+                gate_address = new[] { microGate },
+                ms_gate = new[] { microGate },
+                clusters = new[]
+                {
+                    new { cluster_id = o.ClusterId, name = o.ClusterName, state = 1, game_gate = new[] { gameGate }, ext },
+                },
+            },
+        };
+        return Results.Text(RecoveryJsonPrefix + JsonSerializer.Serialize(body), "text/plain");
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "rAthena login {Identity}: {Accepted}")]
+    private static partial void LogRathenaLogin(ILogger logger, string identity, string accepted);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "SDK login {Identity}: refused, no such account (Ro3Emu:RefuseUnknownAccounts: accounts come from the panel's sign-up)")]
     private static partial void LogUnknownRefused(ILogger logger, string identity);

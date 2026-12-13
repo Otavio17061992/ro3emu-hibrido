@@ -188,7 +188,7 @@ public sealed partial class SceneService(
                 PublicLineOpened.Invoke(destination);
                 // A solo-world bot (Game/Bots) spawns nothing: a map's monsters come with its first real player, before its
                 // bots wake beside them (PlayerEntering below), so a field nobody visits holds no live units.
-                if (!s.IsBot) await monsters.EnsureSpawnedAsync(destination);
+                if (!s.IsBot && HybridSuppressesNativeSpawns?.Invoke(scene) != true) await monsters.EnsureSpawnedAsync(destination);
                 if (!CurrentTransfer())
                 {
                     if (s.Handoff == handoff && !s.WorldState.SceneRecoveryRequired) RequireReconnect(s, handoff);
@@ -245,10 +245,11 @@ public sealed partial class SceneService(
     public MapPoint? BornPoint(long scene) => worldData.Map(scene) is { Born: { } born } map ? map.Grounded(born) : null;
 
     /// <summary>Hybrid (rAthena): the walkable spot at or next to a converted RO1 cell (RO3 props can block a cell
-    /// RO1 leaves free), or null when the scene or its nav grid is unknown.</summary>
+    /// RO1 leaves free), or the calibrated point on scenes without a nav grid; null when the scene is unknown or blocked.</summary>
     public MapPoint? HybridPoint(long scene, float x, float z, float face)
     {
-        if (worldData.Map(scene) is not { Nav: { } nav }) return null;
+        if (worldData.Map(scene) is not { } map) return null;
+        if (map.Nav is not { } nav) return new MapPoint(x, map.Born?.Y ?? 0f, z, face);
         for (int radius = 0; radius <= 6; radius++)
             if (nav.NearestWalkable(x, z, 0f, radius) is { } p) return new MapPoint(p.X, p.Y, p.Z, face);
         return null;
@@ -317,17 +318,13 @@ public sealed partial class SceneService(
                 if (!CurrentScene() || s.SceneLoading) return;
                 bool reconnectAoi = s.ReconnectAoiPending;
                 s.ReconnectAoiPending = false;
+                var npcView = new AoIViewChangeData();
                 if (s.ReceivesMessages && worldData.Map(s.SceneEntry) is { Npcs.Count: > 0 } map)
-                {
-                    var view = new AoIViewChangeData();
-                    foreach (var npc in map.Npcs) view.Bases.Add(NpcEntity(npc));
-                    await s.SendGameAsync(GameAoiSink.SyncAoiView, view);
-                    if (!CurrentScene() || s.SceneLoading) return;
-                }
-                else if (reconnectAoi)
+                    foreach (var npc in VisibleMapNpcs(s, map)) npcView.Bases.Add(NpcEntity(npc));
+                if (npcView.Bases.Count > 0 || reconnectAoi)
                 {
                     // The reconnect resync of the client completes only on a 31037/31044.
-                    await s.SendGameAsync(GameAoiSink.SyncAoiView, new AoIViewChangeData());
+                    await s.SendGameAsync(GameAoiSink.SyncAoiView, npcView);
                     if (!CurrentScene() || s.SceneLoading) return;
                 }
                 foreach (var handler in Loaded.Handlers)
@@ -377,7 +374,7 @@ public sealed partial class SceneService(
         if (!current()) return;
         var view = new AoIViewChangeData();
         if (worldData.Map(s.SceneEntry) is { Npcs.Count: > 0 } map)
-            foreach (var npc in map.Npcs) view.Bases.Add(NpcEntity(npc));
+            foreach (var npc in VisibleMapNpcs(s, map)) view.Bases.Add(NpcEntity(npc));
         await s.SendGameAsync(GameAoiSink.SyncAoiView, view);
         if (!current()) return;
         await world.ReplayViewAsync(s, current);
@@ -465,6 +462,11 @@ public sealed partial class SceneService(
     /// </summary>
     public async Task SceneTeleportAsync(GameSession s, SceneTeleportReq req)
     {
+        if (HybridOwnsTravel?.Invoke(s) == true)
+        {
+            await s.SendGameAsync(SceneTeleport, new SceneTeleportRsp { Result = ErrorCodes.FeatureUnavailable });
+            return;
+        }
         if (s.Handoff is { Completing: false } pending)
         {
             await s.SendGameAsync(SceneTeleport, new SceneTeleportRsp { Result = ErrorCodes.SwitchingScenes });
@@ -488,6 +490,11 @@ public sealed partial class SceneService(
     /// living role in a loaded scene.</summary>
     public async Task CustomJumpAsync(GameSession s, ClientCustomJumpMapReq req)
     {
+        if (HybridOwnsTravel?.Invoke(s) == true)
+        {
+            await s.SendGameAsync(CustomJumpMap, new ClientCustomJumpMapResp { Result = ErrorCodes.FeatureUnavailable });
+            return;
+        }
         if (s.Dead || s.SceneLoading)
         {
             await s.SendGameAsync(CustomJumpMap, new ClientCustomJumpMapResp { Result = s.Dead ? ErrorCodes.TeleportDead : ErrorCodes.SwitchingScenes });
@@ -505,6 +512,7 @@ public sealed partial class SceneService(
     /// <summary>30016: destination resolved and authorized by the active task, without a 30131 acknowledgement.</summary>
     public async Task<bool> TaskTrackTeleportAsync(GameSession s, long sceneEntry, long pointId)
     {
+        if (HybridOwnsTravel?.Invoke(s) == true) return false;
         if (s.SceneLoading || s.Dead || data.Row("MapConfig", sceneEntry) == null) return false;
         var point = worldData.Map(sceneEntry)?.Points.GetValueOrDefault(pointId);
         if (point == null) return false;
@@ -527,6 +535,15 @@ public sealed partial class SceneService(
 
     /// <summary>Hybrid: true when the role's travel is rAthena's (set by Rathena.HybridSync).</summary>
     public Func<GameSession, bool>? HybridOwnsTravel { get; set; }
+
+    /// <summary>Hybrid: true on calibrated scenes where rAthena owns monsters/MVPs (set by Rathena.HybridSync).</summary>
+    public Func<long, bool>? HybridSuppressesNativeSpawns { get; set; }
+
+    /// <summary>Hybrid: true when rAthena owns non-portal NPCs on the session's scene (set by Rathena.HybridSync).</summary>
+    public Func<GameSession, bool>? HybridSuppressesNativeNpcs { get; set; }
+
+    private IEnumerable<WorldNpc> VisibleMapNpcs(GameSession s, MapWorld map) =>
+        HybridSuppressesNativeNpcs?.Invoke(s) == true ? map.Npcs.Where(n => n.Kind == WorldNpcKind.Portal) : map.Npcs;
 
     /// <summary>
     /// Same-map teleport of the local player (MOVEMENT_CHANGE), then the watchers are told. (proven) The client applies

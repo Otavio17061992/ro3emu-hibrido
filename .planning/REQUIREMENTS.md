@@ -8,16 +8,16 @@
 
 ### Bridge Hardening & Test Harness (Phase 1 Prerequisites)
 
-- [ ] **BRDG-01**: Fix `RoConnection` EOF busy-loop (`FillAsync` distinguishes socket EOF from read timeout) and harden packet framing (validate variable-length `len >= 4`, fail/log safely on unknown packet IDs instead of corrupting stream, remove static `RoConnection.Generated` and static `SessionRegistry.AccountGone`).
-- [ ] **BRDG-02**: Marshal all inbound `RathenaPlayer` events onto `GameLoop` cleanly via a thread-safe per-player queue drained on tick (eliminating off-loop `PostOwned` races, `_lastWalk`/`Character` races, and `SessionRegistry._sync` lock-held disposal).
-- [ ] **BRDG-03**: Fix `RathenaLink.Ro3Walked` reverse map lookup (use authoritative `player.Character.Map` instead of lossy `_rathenaMapOfScene`), fix `HybridSync` same-map warp during `SceneLoading` and grounded Y fallback, and gate hybrid overrides cleanly when `RathenaLink.Enabled` is false.
+- [x] **BRDG-01**: Fix `RoConnection` EOF busy-loop (`FillAsync` distinguishes socket EOF from read timeout) and harden packet framing (validate variable-length `len >= 4`, fail/log safely on unknown packet IDs instead of corrupting stream, remove static `RoConnection.Generated` and static `SessionRegistry.AccountGone`).
+- [x] **BRDG-02**: Marshal all inbound `RathenaPlayer` events onto `GameLoop` cleanly via a thread-safe per-player queue drained on tick (eliminating off-loop `PostOwned` races, `_lastWalk`/`Character` races, and `SessionRegistry._sync` lock-held disposal).
+- [x] **BRDG-03**: Fix `RathenaLink.Ro3Walked` reverse map lookup (use authoritative `player.Character.Map` instead of lossy `_rathenaMapOfScene`), fix `HybridSync` same-map warp during `SceneLoading` and grounded Y fallback, and gate hybrid overrides cleanly when `RathenaLink.Enabled` is false.
 - [ ] **BRDG-04**: Add automated unit/integration tests for `RathenaProtocol`, `RathenaLink`, `RathenaPlayer`, and `HybridSync` using a fake loopback TCP rAthena fixture in `tests/Ro3Emu.Tests` (synthetic data, runs in `dotnet test` without live rAthena or Unity).
 
 ### Phase 1: Monsters & NPCs in 3D
 
-- [ ] **UNIT-01**: Parse rAthena `PACKETVER 20200401` unit packets accurately — `0x09FF` (idle), `0x09FE` (spawn), `0x09FD` (walking), `0x0080` (vanish), `0x0086` (`ZC_NOTIFY_MOVE`), `0x0088` (`ZC_STOPMOVE`) — including correct variable-length name offset handling (replacing broken `d.Length - 24` parsing).
-- [ ] **UNIT-02**: Maintain a disjoint hybrid entity UID namespace below $2^{53}$ (non-overlapping with all existing RO3 `1L << 40..52` ranges) and spawn, move, update, and despawn rAthena monsters and NPCs in RO3 AOI (`31037` enter/leave, `31081` movement, `31014` facing), including replay on reconnect (`SceneService.Resync`).
-- [ ] **UNIT-03**: Suppress native RO3 field monsters and native RO3 NPCs on calibrated hybrid maps while preserving warp visuals/reconnect `31037` invariants and blocking remaining unbridged RO3 travel paths (`30012`, `30131`, `30016`, etc.) in hybrid mode.
+- [x] **UNIT-01**: Parse rAthena `PACKETVER 20200401` unit packets accurately — `0x09FF` (idle), `0x09FE` (spawn), `0x09FD` (walking), `0x0080` (vanish), `0x0086` (`ZC_NOTIFY_MOVE`), `0x0088` (`ZC_STOPMOVE`) — including correct variable-length name offset handling (replacing broken `d.Length - 24` parsing).
+- [x] **UNIT-02**: Maintain a disjoint hybrid entity UID namespace below $2^{53}$ (non-overlapping with all existing RO3 `1L << 40..52` ranges) and spawn, move, update, and despawn rAthena monsters and NPCs in RO3 AOI (`31037` enter/leave, `31081` movement, `31014` facing), including replay on reconnect (`SceneService.Resync`).
+- [x] **UNIT-03**: Suppress native RO3 field monsters and native RO3 NPCs on calibrated hybrid maps while preserving warp visuals/reconnect `31037` invariants and blocking remaining unbridged RO3 travel paths (`30012`, `30131`, `30016`, etc.) in hybrid mode.
 - [x] **UNIT-04**: Provide an extensible RO1 mob/NPC class ID → RO3 `NPCConfig` model mapping table (covering `prt_fild08`, Prontera, and common early-game monsters/NPCs, with safe fallback model for unmapped IDs).
 
 ### Phase 2: RO1 Combat

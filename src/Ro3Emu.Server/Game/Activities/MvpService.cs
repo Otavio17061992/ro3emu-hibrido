@@ -127,6 +127,7 @@ public sealed partial class MvpService : IGameTicker
     internal Func<string, Task>? BeforeRetainedPublicationForTest { get; set; }
 
     private TimeSpan _sinceCheck;
+    private readonly SceneService _scene;
     private readonly RoleObligations<MvpObligationRow> _awardObligations;
 
     public MvpService(GameData data, AccountStore accounts, MonsterService monsters, WorldData worldData, CharacterService character,
@@ -151,6 +152,7 @@ public sealed partial class MvpService : IGameTicker
         this._log = log;
         this._world = world;
         this._loop = loop;
+        this._scene = scene;
         this._combat = combat;
         // No tick retry (as before the shared component): an undelivered award waits for the next kill's delivery
         // pass or the next login, and a refused delivery stops that pass.
@@ -269,6 +271,7 @@ public sealed partial class MvpService : IGameTicker
     public void ActivateLine(RuntimeMapKey runtime)
     {
         if (runtime.Kind != RuntimeMapKind.PublicLine || runtime.Id == 1 || _lineStates.ContainsKey(runtime)) return;
+        if (_scene.HybridSuppressesNativeSpawns?.Invoke(runtime.SceneEntry) == true) return;
         var states = new Dictionary<int, State>();
         long now = _loop.NowMs;
         foreach (var basis in States().Values.Where(s => s.Def.MapId == runtime.SceneEntry))
@@ -354,7 +357,7 @@ public sealed partial class MvpService : IGameTicker
             }
         foreach (var st in States().Values.Concat(_lineStates.Values.SelectMany(v => v.Values)))
         {
-            if (st.Retired) continue;
+            if (st.Retired || _scene.HybridSuppressesNativeSpawns?.Invoke(st.Def.MapId) == true) continue;
             if (st.Phase == MVP_STATE.Born && st.Unit == null && !st.Spawning) _loop.TrackRuntimeDetached("MVP spawn", () => SpawnAsync(st));
             else if (st.Phase == MVP_STATE.Born && st.Unit is { Dead: false, Hp: > 0 } boss
                 && !_preparedKills.ContainsKey(boss) && !_unknownKills.ContainsKey(boss)) TickBossSkills(st, boss, now);
