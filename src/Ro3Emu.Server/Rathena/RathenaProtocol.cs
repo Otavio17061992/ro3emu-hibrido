@@ -1,97 +1,33 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 
 namespace Ro3Emu.Server.Rathena;
 
-/// <summary>One rAthena connection: little-endian packets, a 2-byte id, fixed or length-prefixed size.</summary>
-internal sealed class RoConnection : IDisposable
+/// <summary>
+/// Packet sizes of rAthena PACKETVER 20200401 for one <see cref="RathenaLink"/>: hand-checked ones first, then the table
+/// generated from the rAthena structs (bridge PacketTable/gen.exe, data/rathena/packet_lengths_20200401.txt).
+/// -1 is variable (length at offset 2), 0 unknown.
+/// </summary>
+internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
 {
-    private readonly TcpClient _tcp = new();
-    private NetworkStream _stream = null!;
-    private readonly List<byte> _buffer = [];
+    public static RoPacketTable Empty { get; } = new(new Dictionary<ushort, int>());
 
-    public static async Task<RoConnection> ConnectAsync(string host, int port)
-    {
-        var c = new RoConnection();
-        await c._tcp.ConnectAsync(host, port);
-        c._stream = c._tcp.GetStream();
-        return c;
-    }
-
-    private readonly SemaphoreSlim _send = new(1, 1);
-
-    public async Task SendAsync(byte[] packet)
-    {
-        await _send.WaitAsync();
-        try { await _stream.WriteAsync(packet); }
-        finally { _send.Release(); }
-    }
-
-    /// <summary>Raw bytes not framed as a packet (the char and map servers answer the enter packet with the account id).</summary>
-    public async Task<byte[]> ReadRawAsync(int count, int timeoutMs = 5000)
-    {
-        await FillAsync(count, timeoutMs);
-        var r = _buffer.GetRange(0, count).ToArray();
-        _buffer.RemoveRange(0, count);
-        return r;
-    }
-
-    /// <summary>The next packet, or null when nothing arrives in time. Unknown ids return the rest of what was received.</summary>
-    public async Task<(ushort Id, byte[] Data)?> ReadPacketAsync(int timeoutMs = 5000)
-    {
-        if (!await FillAsync(2, timeoutMs)) return null;
-        ushort id = BinaryPrimitives.ReadUInt16LittleEndian(_buffer.ToArray().AsSpan(0, 2));
-        int len = PacketLength(id);
-        if (len == -1)
-        {
-            if (!await FillAsync(4, timeoutMs)) return null;
-            len = BinaryPrimitives.ReadUInt16LittleEndian(_buffer.ToArray().AsSpan(2, 2));
-        }
-        else if (len == 0)
-        {
-            await Task.Delay(300);
-            await FillAsync(1, 10);
-            len = _buffer.Count;
-        }
-        if (!await FillAsync(len, timeoutMs)) return null;
-        var data = _buffer.GetRange(0, len).ToArray();
-        _buffer.RemoveRange(0, len);
-        return (id, data);
-    }
-
-    private async Task<bool> FillAsync(int count, int timeoutMs)
-    {
-        using var cts = new CancellationTokenSource(timeoutMs);
-        var chunk = new byte[8192];
-        while (_buffer.Count < count)
-        {
-            int n;
-            try { n = await _stream.ReadAsync(chunk, cts.Token); }
-            catch (OperationCanceledException) { return false; }
-            if (n == 0) return false;
-            _buffer.AddRange(chunk.AsSpan(0, n).ToArray());
-        }
-        return true;
-    }
-
-    /// <summary>Map packet sizes generated from the rAthena structs (bridge PacketTable/gen.exe): -1 variable.
-    /// Loaded once by <see cref="RathenaLink"/> from data/rathena/packet_lengths_20200401.txt.</summary>
-    internal static Dictionary<ushort, int> Generated = [];
-
-    public static void LoadTable(string path)
+    public static RoPacketTable Load(string path)
     {
         var table = new Dictionary<ushort, int>();
         foreach (var line in File.ReadLines(path))
         {
             var parts = line.Split(' ');
-            if (parts.Length >= 2) table[Convert.ToUInt16(parts[0], 16)] = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+            if (parts.Length >= 2)
+                table[ushort.Parse(parts[0].Replace("0x", "", StringComparison.OrdinalIgnoreCase), NumberStyles.HexNumber, CultureInfo.InvariantCulture)] =
+                    int.Parse(parts[1], CultureInfo.InvariantCulture);
         }
-        Generated = table;
+        return new RoPacketTable(table);
     }
 
-    /// <summary>Sizes for PACKETVER 20200401: hand-checked ones first, then the generated table. -1 variable, 0 unknown.</summary>
-    private static int PacketLength(ushort id) => Manual(id) is var m && m != 0 ? m : Generated.GetValueOrDefault(id, 0);
+    public int Length(ushort id) => Manual(id) is var m && m != 0 ? m : generated.GetValueOrDefault(id, 0);
 
     private static int Manual(ushort id) => id switch
     {
@@ -117,18 +53,140 @@ internal sealed class RoConnection : IDisposable
         0x0283 => 6,  // ZC_AID
         0x0073 => 11,
         0x0074 => 3,  // ZC_REFUSE_ENTER
-        0x09FD or 0x09FE or 0x09FF => -1, // unit entries
+        0x09FD or 0x09FE or 0x09FF => -1, // packet_unit_walking, packet_spawn_unit, packet_idle_unit
         0x0080 => 7,  // ZC_NOTIFY_VANISH
         0x01D7 => 15, // ZC_SPRITE_CHANGE2: id, GID, type, val (4), val2 (4); packetdb still says 11
         0x0087 => 12, // ZC_NOTIFY_PLAYERMOVE
-        0x0086 => 16, // ZC_NOTIFY_MOVE
+        0x0086 => 16, // ZC_NOTIFY_MOVE (commented out in packets.hpp: unit walks come as 0x09FD)
+        0x0088 => 10, // ZC_STOPMOVE: AID, xPos, yPos
+        0x0095 => 30, // ZC_ACK_REQNAMEALL_NPC (old): gid, name[24]
+        0x0195 => 102, // ZC_ACK_REQNAMEALL (old): gid, name, party, guild, position
+        0x0A30 => 106, // ZC_ACK_REQNAMEALL: gid, name, party, guild, position, title_id
+        0x0ADF => 58, // ZC_ACK_REQNAMEALL_NPC: gid, groupId, name[24], title[24]
         0x007F => 6,  // ZC_NOTIFY_TIME
         0x008E => -1, // ZC_NOTIFY_PLAYERCHAT
         0x009A => -1, // ZC_BROADCAST
         _ => 0,
     };
+}
 
-    public void Dispose() { _tcp.Dispose(); _send.Dispose(); }
+/// <summary>One rAthena connection: little-endian packets, a 2-byte id, fixed or length-prefixed size.</summary>
+internal sealed class RoConnection : IDisposable
+{
+    /// <summary>Largest frame accepted: the 2-byte length field of a variable packet cannot say more.</summary>
+    public const int MaxPacketBytes = 65536;
+
+    private readonly TcpClient? _tcp;
+    private readonly Stream _stream;
+    private readonly RoPacketTable _table;
+    private readonly SemaphoreSlim _send = new(1, 1);
+    private byte[] _buf = new byte[8192];
+    private int _head, _tail;
+
+    internal RoConnection(Stream stream, RoPacketTable table, TcpClient? tcp = null)
+    {
+        _stream = stream;
+        _table = table;
+        _tcp = tcp;
+    }
+
+    public static async Task<RoConnection> ConnectAsync(string host, int port, RoPacketTable table, CancellationToken ct = default)
+    {
+        var tcp = new TcpClient();
+        try
+        {
+            await tcp.ConnectAsync(host, port, ct);
+            return new RoConnection(tcp.GetStream(), table, tcp);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    private int Buffered => _tail - _head;
+
+    public async Task SendAsync(byte[] packet, CancellationToken ct = default)
+    {
+        await _send.WaitAsync(ct);
+        try { await _stream.WriteAsync(packet, ct); }
+        finally { _send.Release(); }
+    }
+
+    /// <summary>Raw bytes not framed as a packet (the char and map servers answer the enter packet with the account id).</summary>
+    public async Task<byte[]> ReadRawAsync(int count, int timeoutMs = 5000, CancellationToken ct = default)
+    {
+        if (!await FillAsync(count, timeoutMs, ct)) throw new TimeoutException($"rAthena sent fewer than {count} bytes in {timeoutMs} ms");
+        return Take(count);
+    }
+
+    /// <summary>The next packet, or null when nothing starts arriving in time. EOF and broken framing throw.</summary>
+    public async Task<(ushort Id, byte[] Data)?> ReadPacketAsync(int timeoutMs = 5000, CancellationToken ct = default)
+    {
+        if (!await FillAsync(2, timeoutMs, ct)) return null;
+        ushort id = BinaryPrimitives.ReadUInt16LittleEndian(_buf.AsSpan(_head, 2));
+        int len = _table.Length(id);
+        if (len == 0)
+            throw new InvalidDataException($"Unknown rAthena packet 0x{id:X4} (prefix {Convert.ToHexString(_buf, _head, Math.Min(Buffered, 16))})");
+        if (len == -1)
+        {
+            if (!await FillAsync(4, timeoutMs, ct)) throw Timeout(id);
+            len = BinaryPrimitives.ReadUInt16LittleEndian(_buf.AsSpan(_head + 2, 2));
+            if (len < 4) throw new InvalidDataException($"rAthena variable packet 0x{id:X4} has invalid length {len}");
+        }
+        if (!await FillAsync(len, timeoutMs, ct)) throw Timeout(id);
+        return (id, Take(len));
+    }
+
+    private static TimeoutException Timeout(ushort id) => new($"rAthena packet 0x{id:X4} arrived incomplete");
+
+    private byte[] Take(int count)
+    {
+        var r = _buf.AsSpan(_head, count).ToArray();
+        _head += count;
+        if (_head == _tail) _head = _tail = 0;
+        return r;
+    }
+
+    /// <summary>True once <paramref name="count"/> bytes are buffered; false on timeout. A closed socket throws.</summary>
+    private async Task<bool> FillAsync(int count, int timeoutMs, CancellationToken ct)
+    {
+        if (count > MaxPacketBytes) throw new InvalidDataException($"rAthena frame of {count} bytes is over {MaxPacketBytes}");
+        if (Buffered >= count) return true;
+        Reserve(count);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(timeoutMs);
+        while (Buffered < count)
+        {
+            int n;
+            try { n = await _stream.ReadAsync(_buf.AsMemory(_tail), timeout.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+            if (n == 0) throw new EndOfStreamException("rAthena peer closed connection");
+            _tail += n;
+        }
+        return true;
+    }
+
+    /// <summary>Room for <paramref name="count"/> bytes from the head: compacts, then grows up to the frame cap.</summary>
+    private void Reserve(int count)
+    {
+        if (_head > 0)
+        {
+            Buffer.BlockCopy(_buf, _head, _buf, 0, Buffered);
+            _tail -= _head;
+            _head = 0;
+        }
+        if (_buf.Length < count) Array.Resize(ref _buf, Math.Min(MaxPacketBytes, Math.Max(count, _buf.Length * 2)));
+        else if (_tail == _buf.Length) Array.Resize(ref _buf, Math.Min(MaxPacketBytes, _buf.Length * 2));
+    }
+
+    public void Dispose()
+    {
+        _stream.Dispose();
+        _tcp?.Dispose();
+        _send.Dispose();
+    }
 }
 
 internal static class Pkt
@@ -146,20 +204,32 @@ internal static class Pkt
         Array.Copy(bytes, 0, b, offset, Math.Min(bytes.Length, max));
     }
 
+    /// <summary>A NUL-terminated string of at most <paramref name="max"/> bytes; empty past the end of the packet.</summary>
     public static string Str(byte[] b, int offset, int max)
     {
-        int end = Array.IndexOf(b, (byte)0, offset, Math.Min(max, b.Length - offset));
-        return Encoding.ASCII.GetString(b, offset, (end < 0 ? Math.Min(max, b.Length - offset) : end - offset));
+        int count = Math.Min(max, b.Length - offset);
+        if (offset < 0 || count <= 0) return "";
+        int end = Array.IndexOf(b, (byte)0, offset, count);
+        return Encoding.ASCII.GetString(b, offset, end < 0 ? count : end - offset);
     }
 
     public static uint U32(byte[] b, int o) => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(o));
+    public static int I32(byte[] b, int o) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(o));
     public static ushort U16(byte[] b, int o) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(o));
+    public static short I16(byte[] b, int o) => BinaryPrimitives.ReadInt16LittleEndian(b.AsSpan(o));
     public static void W32(byte[] b, int o, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(o), v);
     public static void W16(byte[] b, int o, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(o), v);
 
-    /// <summary>The 3-byte packed position of rAthena: x 10 bits, y 10 bits, direction 4 bits.</summary>
+    /// <summary>The 3-byte packed position of rAthena (clif.cpp WBUFPOS): x 10 bits, y 10 bits, direction 4 bits.</summary>
     public static (int X, int Y, int Dir) PosDir(byte[] b, int o) =>
         ((b[o] << 2) | (b[o + 1] >> 6), ((b[o + 1] & 0x3F) << 4) | (b[o + 2] >> 4), b[o + 2] & 0x0F);
+
+    /// <summary>The 6-byte packed walk of rAthena (clif.cpp WBUFPOS2): from x/y, to x/y (10 bits each), then sub-cell sx/sy.</summary>
+    public static (int FromX, int FromY, int ToX, int ToY) MoveData(byte[] b, int o) =>
+        ((b[o] << 2) | (b[o + 1] >> 6),
+         ((b[o + 1] & 0x3F) << 4) | (b[o + 2] >> 4),
+         ((b[o + 2] & 0x0F) << 6) | (b[o + 3] >> 2),
+         ((b[o + 3] & 0x03) << 8) | b[o + 4]);
 
     public static void WritePos(byte[] b, int o, int x, int y, int dir)
     {

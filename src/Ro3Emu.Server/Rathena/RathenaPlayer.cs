@@ -1,29 +1,66 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 
 namespace Ro3Emu.Server.Rathena;
 
-/// <summary>A unit the rAthena map server shows around the player (NPC, monster, other player, portal).</summary>
-public sealed record RathenaUnit(uint Id, int Type, int Job, string Name, int X, int Y);
-
 /// <summary>
 /// One live rAthena player connection: logged in, character selected, inside the map server. A background reader
-/// follows the map server (own position, map changes, units around) and a keep-alive stops rAthena's stall timeout.
+/// follows the map server (own position, map changes, units around) and queues what it sees as
+/// <see cref="RathenaEvent"/>s for the game loop; one writer task sends every outbound packet in order, and a
+/// keep-alive stops rAthena's stall timeout.
 /// </summary>
-public sealed class RathenaPlayer : IDisposable
+public sealed partial class RathenaPlayer : IDisposable
 {
+    /// <summary>Events kept for a game loop that does not drain them (no RO3 session yet): newer ones are dropped.</summary>
+    public const int MaxQueuedEvents = 4096;
+
     private readonly RoConnection _map;
     private readonly CancellationTokenSource _stop = new();
     private readonly ILogger _log;
+    private readonly ConcurrentQueue<RathenaEvent> _events = new();
+    private readonly Channel<byte[]> _outbound = Channel.CreateBounded<byte[]>(
+        new BoundedChannelOptions(128) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private volatile RathenaChar _character;
+    private volatile bool _alive = true;
+    private int _queued, _overflowWarned;
+    private long _lastWalk = PackCell(-1, -1);
+    private long _lastWalkMs;
 
-    public RathenaChar Character { get; private set; }
-    public bool Alive { get; private set; } = true;
+    public RathenaChar Character { get => _character; private set => _character = value; }
+    public bool Alive => _alive;
     public ConcurrentDictionary<uint, RathenaUnit> Units { get; } = new();
 
     /// <summary>Raised from the reader thread when rAthena moves the character to a map or cell (portal, @warp, Kafra).</summary>
     public event Action<RathenaChar>? Warped;
 
-    private (int X, int Y) _lastWalk = (-1, -1);
-    private long _lastWalkMs;
+    private RathenaPlayer(RoConnection map, RathenaChar character, ILogger log)
+    {
+        _map = map;
+        _character = character;
+        _log = log;
+    }
+
+    /// <summary>The next event the reader queued, oldest first (drained on the game loop).</summary>
+    public bool TryDequeueEvent(out RathenaEvent ev)
+    {
+        if (!_events.TryDequeue(out var e)) { ev = null!; return false; }
+        Interlocked.Decrement(ref _queued);
+        ev = e;
+        return true;
+    }
+
+    private void Enqueue(RathenaEvent ev)
+    {
+        if (Interlocked.Increment(ref _queued) > MaxQueuedEvents)
+        {
+            Interlocked.Decrement(ref _queued);
+            if (Interlocked.Exchange(ref _overflowWarned, 1) == 0) LogQueueFull(_log, Character.Name, MaxQueuedEvents);
+            return;
+        }
+        _events.Enqueue(ev);
+    }
+
+    private static long PackCell(int x, int y) => ((long)x << 32) | (uint)y;
 
     /// <summary>
     /// The RO3 player stands on this cell: ask rAthena to walk there. At most every 150 ms while walking (the RO3 client
@@ -31,132 +68,181 @@ public sealed class RathenaPlayer : IDisposable
     /// </summary>
     public void FollowRo3(int x, int y, bool stop)
     {
-        if (!Alive || (x, y) == _lastWalk) return;
+        long cell = PackCell(x, y);
+        if (!Alive || Interlocked.Read(ref _lastWalk) == cell) return;
         long now = Environment.TickCount64;
-        if (!stop && now - _lastWalkMs < 150) return;
-        _lastWalk = (x, y);
-        _lastWalkMs = now;
-        _ = WalkSafeAsync(x, y);
+        if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
+        Interlocked.Exchange(ref _lastWalk, cell);
+        Interlocked.Exchange(ref _lastWalkMs, now);
+        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
+        Pkt.WritePos(mv, 2, x, y, 0);
+        Send(mv);
     }
 
-    private async Task WalkSafeAsync(int x, int y)
+    /// <summary>Asks rAthena for a unit's name (CZ_REQNAME2 0x0368); the answer comes as a <see cref="UnitNameUpdatedEvent"/>.</summary>
+    public void RequestName(uint aid)
     {
-        try { await WalkToAsync(x, y); }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        var p = Pkt.Make(6, 0x0368);
+        Pkt.W32(p, 2, aid);
+        Send(p);
     }
 
-    private RathenaPlayer(RoConnection map, RathenaChar character, ILogger log)
+    private void Send(byte[] packet)
     {
-        _map = map;
-        Character = character;
-        _log = log;
+        if (Alive) _outbound.Writer.TryWrite(packet);
     }
+
+    // ---- handshake: login server -> char server -> map server ----
+
+    private sealed record LoginTicket(uint LoginId1, uint Aid, uint LoginId2, byte Sex, int CharPort);
+
+    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level);
+
+    private sealed record CharTicket(CharEntry Chosen, uint Cid, string Map, int MapPort);
 
     internal static async Task<RathenaPlayer?> ConnectAsync(RathenaLink link, string user, string pass, string preferredName, ILogger log)
     {
-        // ---- login server ----
-        uint loginId1, aid, loginId2; byte sex; int charPort; string charHost;
-        using (var login = await RoConnection.ConnectAsync(link.Host, link.LoginPort))
-        {
-            await login.SendAsync(RathenaLink.LoginPacket(user, pass));
-            var lr = await login.ReadPacketAsync();
-            if (lr?.Id != 0x0AC4) { log.LogWarning("rAthena refused login of {User}: 0x{Id:X4}", user, lr?.Id ?? 0); return null; }
-            var a = lr.Value.Data;
-            loginId1 = Pkt.U32(a, 4); aid = Pkt.U32(a, 8); loginId2 = Pkt.U32(a, 12); sex = a[46];
-            charHost = link.Host; // a home server answers its LAN address; the bridge runs next to it
-            charPort = Pkt.U16(a, 68);
-        }
+        var table = link.PacketTable;
+        if (await LoginServerAsync(link.Host, link.LoginPort, table, user, pass, log) is not { } ticket) return null;
+        // a home server answers its LAN address for the char server; the bridge runs next to it
+        if (await CharServerAsync(link.Host, table, ticket, link.Pin, user, preferredName, log) is not { } chosen) return null;
+        return await MapServerAsync(link.Host, table, ticket, chosen, log);
+    }
 
-        // ---- char server ----
-        string mapName; uint cid; int mapPort; var chosen = default((uint Cid, string Name, int Slot, int Job, int Level));
-        using (var chr = await RoConnection.ConnectAsync(charHost, charPort))
+    private static async Task<LoginTicket?> LoginServerAsync(string host, int port, RoPacketTable table, string user, string pass, ILogger log)
+    {
+        using var login = await RoConnection.ConnectAsync(host, port, table);
+        await login.SendAsync(RathenaLink.LoginPacket(user, pass));
+        var lr = await login.ReadPacketAsync();
+        if (lr?.Id != 0x0AC4) // AC_ACCEPT_LOGIN
         {
-            var p = Pkt.Make(17, 0x0065);
-            Pkt.W32(p, 2, aid); Pkt.W32(p, 6, loginId1); Pkt.W32(p, 10, loginId2); p[16] = sex;
-            await chr.SendAsync(p);
-            await chr.ReadRawAsync(4);
-            var chars = new List<(uint Cid, string Name, int Slot, int Job, int Level)>();
-            bool pinOk = false, listDone = false, requested = false;
-            for (int guard = 0; guard < 40 && !(pinOk && listDone); guard++)
+            LogLoginRefused(log, user, lr?.Id ?? 0);
+            return null;
+        }
+        var a = lr.Value.Data;
+        return new LoginTicket(Pkt.U32(a, 4), Pkt.U32(a, 8), Pkt.U32(a, 12), a[46], Pkt.U16(a, 68));
+    }
+
+    private static async Task<CharTicket?> CharServerAsync(string host, RoPacketTable table, LoginTicket ticket, string pin, string user,
+        string preferredName, ILogger log)
+    {
+        using var chr = await RoConnection.ConnectAsync(host, ticket.CharPort, table);
+        var p = Pkt.Make(17, 0x0065); // CH_ENTER
+        Pkt.W32(p, 2, ticket.Aid); Pkt.W32(p, 6, ticket.LoginId1); Pkt.W32(p, 10, ticket.LoginId2); p[16] = ticket.Sex;
+        await chr.SendAsync(p);
+        await chr.ReadRawAsync(4);
+        var chars = await ReadCharListAsync(chr, ticket, pin);
+        var chosen = chars.FirstOrDefault(c => string.Equals(c.Name, preferredName, StringComparison.OrdinalIgnoreCase));
+        if (chosen.Name == null && chars.Count > 0) chosen = chars.OrderBy(c => c.Slot).First();
+        if (chosen.Name == null)
+        {
+            string name = preferredName.Length is >= 4 and <= 23 ? preferredName : user;
+            if (await CreateCharAsync(chr, ticket, name, log) is not { } made) return null;
+            chosen = made;
+            LogCharCreated(log, name, user);
+        }
+        return await SelectCharAsync(chr, chosen, log);
+    }
+
+    /// <summary>HC_ACK_CHARINFO_PER_PAGE pages until an empty one, answering the pincode check (0x08B9) on the way.</summary>
+    private static async Task<List<CharEntry>> ReadCharListAsync(RoConnection chr, LoginTicket ticket, string pin)
+    {
+        var chars = new List<CharEntry>();
+        bool pinOk = false, listDone = false, requested = false;
+        for (int guard = 0; guard < 40 && !(pinOk && listDone); guard++)
+        {
+            var pk = await chr.ReadPacketAsync(4000);
+            if (pk is null)
             {
-                var pk = await chr.ReadPacketAsync(4000);
-                if (pk is null)
-                {
-                    if (!requested) { await chr.SendAsync(Pkt.Make(2, 0x09A1)); requested = true; continue; }
+                if (requested) break;
+                await chr.SendAsync(Pkt.Make(2, 0x09A1)); // CH_CHARLIST_REQ
+                requested = true;
+                continue;
+            }
+            var (id, d) = pk.Value;
+            switch (id)
+            {
+                case 0x09A0 when !requested: // HC_CHARLIST_NOTIFY
+                    await chr.SendAsync(Pkt.Make(2, 0x09A1));
+                    requested = true;
                     break;
-                }
-                var (id, d) = pk.Value;
-                switch (id)
-                {
-                    case 0x09A0:
-                        if (!requested) { await chr.SendAsync(Pkt.Make(2, 0x09A1)); requested = true; }
-                        break;
-                    case 0x099D or 0x0B72:
-                        if (d.Length <= 4) { listDone = true; break; }
-                        for (int o = 4; o + 155 <= d.Length; o += 155) // CHARACTER_INFO, PACKETVER 20200401
-                            chars.Add((Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72)));
-                        break;
-                    case 0x08B9:
-                    {
-                        uint seed = Pkt.U32(d, 2); int state = Pkt.U16(d, 10);
-                        if (state == 0) { pinOk = true; break; }
-                        var pp = Pkt.Make(10, (ushort)(state == 1 ? 0x08B8 : 0x08BA));
-                        Pkt.W32(pp, 2, aid); Pkt.Str(pp, 6, Pkt.EncryptPin(seed, link.Pin), 4);
-                        await chr.SendAsync(pp);
-                        break;
-                    }
-                }
+                case 0x099D or 0x0B72:
+                    if (d.Length <= 4) { listDone = true; break; }
+                    for (int o = 4; o + 155 <= d.Length; o += 155) // CHARACTER_INFO, PACKETVER 20200401
+                        chars.Add(new CharEntry(Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72)));
+                    break;
+                case 0x08B9: // HC_SECOND_PASSWD_LOGIN: seed, AID, state
+                    uint seed = Pkt.U32(d, 2);
+                    int state = Pkt.U16(d, 10);
+                    if (state == 0) { pinOk = true; break; }
+                    var pp = Pkt.Make(10, (ushort)(state == 1 ? 0x08B8 : 0x08BA));
+                    Pkt.W32(pp, 2, ticket.Aid); Pkt.Str(pp, 6, Pkt.EncryptPin(seed, pin), 4);
+                    await chr.SendAsync(pp);
+                    break;
             }
-            chosen = chars.FirstOrDefault(c => string.Equals(c.Name, preferredName, StringComparison.OrdinalIgnoreCase));
-            if (chosen.Name == null && chars.Count > 0) chosen = chars.OrderBy(c => c.Slot).First();
-            if (chosen.Name == null)
-            {
-                string name = preferredName.Length is >= 4 and <= 23 ? preferredName : user;
-                var mk = Pkt.Make(36, 0x0A39);
-                Pkt.Str(mk, 2, name, 23); mk[26] = 0; Pkt.W16(mk, 27, 0); Pkt.W16(mk, 29, 1); Pkt.W32(mk, 31, 0); mk[35] = sex;
-                await chr.SendAsync(mk);
-                var made = await chr.ReadPacketAsync(5000);
-                if (made?.Id is not (0x006D or 0x0B6F)) { log.LogWarning("rAthena refused to create {Name}: 0x{Id:X4}", name, made?.Id ?? 0); return null; }
-                chosen = (Pkt.U32(made.Value.Data, 2), name, 0, 0, 1);
-                log.LogInformation("rAthena character {Name} created for {User}", name, user);
-            }
-            var sel = Pkt.Make(3, 0x0066); sel[2] = (byte)chosen.Slot;
-            await chr.SendAsync(sel);
-            (ushort Id, byte[] Data)? zone = null;
-            for (int i = 0; i < 6 && zone?.Id != 0x0AC5; i++)
-            {
-                zone = await chr.ReadPacketAsync(5000);
-                if (zone is null) break;
-            }
-            if (zone?.Id != 0x0AC5) { log.LogWarning("rAthena char server gave no map for {Name}", chosen.Name); return null; }
-            var z = zone.Value.Data;
-            cid = Pkt.U32(z, 2);
-            mapName = StripExt(Pkt.Str(z, 6, 16));
-            mapPort = Pkt.U16(z, 26);
         }
+        return chars;
+    }
 
-        // ---- map server ----
-        var map = await RoConnection.ConnectAsync(link.Host, mapPort);
+    /// <summary>CH_MAKE_CHAR 0x0A39 in slot 0; HC_ACCEPT_MAKECHAR (0x006D / 0x0B6F) carries the new char id.</summary>
+    private static async Task<CharEntry?> CreateCharAsync(RoConnection chr, LoginTicket ticket, string name, ILogger log)
+    {
+        var mk = Pkt.Make(36, 0x0A39);
+        Pkt.Str(mk, 2, name, 23); mk[26] = 0; Pkt.W16(mk, 27, 0); Pkt.W16(mk, 29, 1); Pkt.W32(mk, 31, 0); mk[35] = ticket.Sex;
+        await chr.SendAsync(mk);
+        var made = await chr.ReadPacketAsync(5000);
+        if (made?.Id is not (0x006D or 0x0B6F))
+        {
+            LogCharRefused(log, name, made?.Id ?? 0);
+            return null;
+        }
+        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1);
+    }
+
+    /// <summary>CH_SELECT_CHAR 0x0066, then HC_NOTIFY_ZONESVR 0x0AC5: char id, map name, map server port.</summary>
+    private static async Task<CharTicket?> SelectCharAsync(RoConnection chr, CharEntry chosen, ILogger log)
+    {
+        var sel = Pkt.Make(3, 0x0066);
+        sel[2] = (byte)chosen.Slot;
+        await chr.SendAsync(sel);
+        (ushort Id, byte[] Data)? zone = null;
+        for (int i = 0; i < 6 && zone?.Id != 0x0AC5; i++)
+        {
+            zone = await chr.ReadPacketAsync(5000);
+            if (zone is null) break;
+        }
+        if (zone?.Id != 0x0AC5)
+        {
+            LogNoMap(log, chosen.Name);
+            return null;
+        }
+        var z = zone.Value.Data;
+        return new CharTicket(chosen, Pkt.U32(z, 2), StripExt(Pkt.Str(z, 6, 16)), Pkt.U16(z, 26));
+    }
+
+    /// <summary>CZ_ENTER2 0x0436, then ZC_ACCEPT_ENTER2/3 (0x02EB / 0x0A18) with the spawn cell; LoadEndAck 0x007D starts the world.</summary>
+    private static async Task<RathenaPlayer?> MapServerAsync(string host, RoPacketTable table, LoginTicket ticket, CharTicket chosen, ILogger log)
+    {
+        var map = await RoConnection.ConnectAsync(host, chosen.MapPort, table);
         try
         {
             var w = Pkt.Make(19, 0x0436);
-            Pkt.W32(w, 2, aid); Pkt.W32(w, 6, cid); Pkt.W32(w, 10, loginId1); Pkt.W32(w, 14, (uint)Environment.TickCount); w[18] = sex;
+            Pkt.W32(w, 2, ticket.Aid); Pkt.W32(w, 6, chosen.Cid); Pkt.W32(w, 10, ticket.LoginId1);
+            Pkt.W32(w, 14, (uint)Environment.TickCount); w[18] = ticket.Sex;
             await map.SendAsync(w);
             for (int i = 0; i < 40; i++)
             {
-                var pk = await map.ReadPacketAsync(5000);
-                if (pk is null) break;
-                var (id, d) = pk.Value;
-                if (id == 0x0074) { log.LogWarning("rAthena map server refused {Name}", chosen.Name); break; }
-                if (id is 0x02EB or 0x0A18)
-                {
-                    var (x, y, _) = Pkt.PosDir(d, 6);
-                    await map.SendAsync(Pkt.Make(2, 0x007D)); // LoadEndAck: the server starts sending the world
-                    var player = new RathenaPlayer(map, new RathenaChar(aid, cid, chosen.Name, chosen.Job, chosen.Level, mapName, x, y), log);
-                    player.Start();
-                    log.LogInformation("rAthena: {Name} (job {Job}, lv {Level}) is in {Map} at {X},{Y}", chosen.Name, chosen.Job, chosen.Level, mapName, x, y);
-                    return player;
-                }
+                if (await map.ReadPacketAsync(5000) is not { } pk) break;
+                var (id, d) = pk;
+                if (id == 0x0074) { LogMapRefused(log, chosen.Chosen.Name); break; }
+                if (id is not (0x02EB or 0x0A18)) continue;
+                var (x, y, _) = Pkt.PosDir(d, 6);
+                await map.SendAsync(Pkt.Make(2, 0x007D));
+                var c = chosen.Chosen;
+                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y), log);
+                player.Start();
+                LogEntered(log, c.Name, c.Job, c.Level, chosen.Map, x, y);
+                return player;
             }
         }
         catch { map.Dispose(); throw; }
@@ -166,18 +252,23 @@ public sealed class RathenaPlayer : IDisposable
 
     private static string StripExt(string map) => map.EndsWith(".gat", StringComparison.OrdinalIgnoreCase) ? map[..^4] : map;
 
+    // ---- live connection ----
+
     private void Start()
     {
         _ = Task.Run(ReadLoopAsync);
+        _ = Task.Run(WriteLoopAsync);
         _ = Task.Run(KeepAliveAsync);
     }
 
-    /// <summary>Asks rAthena to walk to a cell (CZ_REQUEST_MOVE2 0x035F).</summary>
-    public Task WalkToAsync(int x, int y)
+    private async Task WriteLoopAsync()
     {
-        var mv = Pkt.Make(5, 0x035F);
-        Pkt.WritePos(mv, 2, x, y, 0);
-        return _map.SendAsync(mv);
+        try
+        {
+            await foreach (var packet in _outbound.Reader.ReadAllAsync(_stop.Token))
+                await _map.SendAsync(packet, _stop.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     private async Task KeepAliveAsync()
@@ -189,73 +280,181 @@ public sealed class RathenaPlayer : IDisposable
                 await Task.Delay(TimeSpan.FromSeconds(10), _stop.Token);
                 var t = Pkt.Make(6, 0x0360); // CZ_REQUEST_TIME2
                 Pkt.W32(t, 2, (uint)Environment.TickCount);
-                await _map.SendAsync(t);
+                Send(t);
             }
         }
-        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException) { }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
     private async Task ReadLoopAsync()
     {
+        string reason = "stopped";
         try
         {
             while (!_stop.IsCancellationRequested)
             {
-                var pk = await _map.ReadPacketAsync(30000);
-                if (pk is null) { if (_stop.IsCancellationRequested) break; continue; }
-                var (id, d) = pk.Value;
-                switch (id)
-                {
-                    case 0x0087: // ZC_NOTIFY_PLAYERMOVE: own walk accepted, destination
-                    {
-                        int x1 = ((d[8] & 0x0F) << 6) | (d[9] >> 2), y1 = ((d[9] & 0x03) << 8) | d[10];
-                        Character = Character with { X = x1, Y = y1 };
-                        break;
-                    }
-                    case 0x0088 when d.Length >= 10 && Pkt.U32(d, 2) == Character.AccountId: // ZC_STOPMOVE
-                        Character = Character with { X = Pkt.U16(d, 6), Y = Pkt.U16(d, 8) };
-                        break;
-                    case 0x0091: // ZC_NPCACK_MAPMOVE: warped
-                        Character = Character with { Map = StripExt(Pkt.Str(d, 2, 16)), X = Pkt.U16(d, 18), Y = Pkt.U16(d, 20) };
-                        Units.Clear();
-                        await _map.SendAsync(Pkt.Make(2, 0x007D));
-                        _lastWalk = (Character.X, Character.Y);
-                        _log.LogInformation("rAthena: {Name} moved to {Map} {X},{Y}", Character.Name, Character.Map, Character.X, Character.Y);
-                        try { Warped?.Invoke(Character); } catch (Exception e) { _log.LogWarning(e, "hybrid warp handler failed"); }
-                        break;
-                    case 0x09FF or 0x09FE when d.Length > 90:
-                    {
-                        uint uid = Pkt.U32(d, 5);
-                        var (x, y, _) = Pkt.PosDir(d, 63);
-                        Units[uid] = new RathenaUnit(uid, d[4], Pkt.U16(d, 23), Pkt.Str(d, d.Length - 24, 24), x, y);
-                        break;
-                    }
-                    case 0x09FD when d.Length > 96:
-                    {
-                        uint uid = Pkt.U32(d, 5);
-                        // ZC_NOTIFY_MOVEENTRY: MoveData (6 bytes: from, to) instead of PosDir; destination cell
-                        int o = 67;
-                        int x1 = ((d[o + 2] & 0x0F) << 6) | (d[o + 3] >> 2), y1 = ((d[o + 3] & 0x03) << 8) | d[o + 4];
-                        Units[uid] = new RathenaUnit(uid, d[4], Pkt.U16(d, 23), Pkt.Str(d, d.Length - 24, 24), x1, y1);
-                        break;
-                    }
-                    case 0x0080: Units.TryRemove(Pkt.U32(d, 2), out _); break; // ZC_NOTIFY_VANISH
-                }
+                var pk = await _map.ReadPacketAsync(30000, _stop.Token);
+                if (pk is { } p) HandlePacket(p.Id, p.Data);
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or TimeoutException)
+        {
+            reason = e.Message;
+            LogReadFailed(_log, Character.Name, e.Message);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            reason = e.GetType().Name;
+        }
         finally
         {
-            Alive = false;
-            _log.LogInformation("rAthena connection of {Name} closed", Character.Name);
+            _alive = false;
+            _outbound.Writer.TryComplete();
+            Enqueue(new PlayerDisconnectedEvent(reason));
+            LogClosed(_log, Character.Name);
         }
+    }
+
+    /// <summary>One map server packet, on the reader thread: updates <see cref="Character"/> and <see cref="Units"/>, queues events.</summary>
+    private void HandlePacket(ushort id, byte[] d)
+    {
+        switch (id)
+        {
+            case 0x0087 when d.Length >= 12: // ZC_NOTIFY_PLAYERMOVE: moveStartTime, MoveData; own walk accepted
+                var (_, _, toX, toY) = Pkt.MoveData(d, 6);
+                Character = Character with { X = toX, Y = toY };
+                break;
+            case 0x0088 when d.Length >= 10: // ZC_STOPMOVE
+                StopMove(Pkt.U32(d, 2), Pkt.U16(d, 6), Pkt.U16(d, 8));
+                break;
+            case 0x0086 when d.Length >= 16: // ZC_NOTIFY_MOVE
+                NotifyMove(Pkt.U32(d, 2), Pkt.MoveData(d, 6), Pkt.U32(d, 12));
+                break;
+            case 0x0091 when d.Length >= 22: // ZC_NPCACK_MAPMOVE
+                MapMove(StripExt(Pkt.Str(d, 2, 16)), Pkt.U16(d, 18), Pkt.U16(d, 20));
+                break;
+            case 0x09FD or 0x09FE or 0x09FF:
+                if (TryParseUnitPacket(id, d) is { } unit && unit.Aid != Character.AccountId)
+                {
+                    Units[unit.Aid] = unit;
+                    Enqueue(new UnitEnteredEvent(Character.Map, unit));
+                }
+                break;
+            case 0x0080 when d.Length >= 7: // ZC_NOTIFY_VANISH
+                uint gone = Pkt.U32(d, 2);
+                Units.TryRemove(gone, out _);
+                Enqueue(new UnitVanishedEvent(gone, d[6]));
+                break;
+            case 0x0095 or 0x0195 or 0x0A30 or 0x0ADF:
+                NameAnswer(id, d);
+                break;
+        }
+    }
+
+    private void StopMove(uint aid, int x, int y)
+    {
+        if (aid == Character.AccountId) { Character = Character with { X = x, Y = y }; return; }
+        if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { X = x, Y = y, ToX = x, ToY = y, IsWalking = false };
+        Enqueue(new UnitStoppedEvent(Character.Map, aid, x, y));
+    }
+
+    private void NotifyMove(uint aid, (int FromX, int FromY, int ToX, int ToY) m, uint startTime)
+    {
+        if (aid == Character.AccountId) return;
+        if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { X = m.FromX, Y = m.FromY, ToX = m.ToX, ToY = m.ToY, IsWalking = true };
+        Enqueue(new UnitMovedEvent(Character.Map, aid, m.FromX, m.FromY, m.ToX, m.ToY, startTime));
+    }
+
+    private void MapMove(string map, int x, int y)
+    {
+        Character = Character with { Map = map, X = x, Y = y };
+        Units.Clear();
+        Send(Pkt.Make(2, 0x007D)); // CZ_NOTIFY_ACTORINIT (LoadEndAck): rAthena then sends the new map's units
+        Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
+        LogWarped(_log, Character.Name, map, x, y);
+        Enqueue(new PlayerWarpedEvent(Character));
+        try { Warped?.Invoke(Character); }
+        catch (Exception e) when (e is not OutOfMemoryException) { LogWarpHandlerFailed(_log, e); }
+    }
+
+    /// <summary>0x0095/0x0195/0x0A30: gid at 2, name[24] at 6. 0x0ADF: gid at 2, groupId at 6, name[24] at 10.</summary>
+    private void NameAnswer(ushort id, byte[] d)
+    {
+        int at = id == 0x0ADF ? 10 : 6;
+        if (d.Length < at + 1) return;
+        uint aid = Pkt.U32(d, 2);
+        string name = Pkt.Str(d, at, 24);
+        if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { Name = name };
+        Enqueue(new UnitNameUpdatedEvent(aid, name));
+    }
+
+    /// <summary>
+    /// A unit entry of PACKETVER 20200401, or null when too short. Fixed headers (rAthena packets_struct.hpp, verified
+    /// against a live capture): packet_spawn_unit 0x09FE 83 bytes, packet_idle_unit 0x09FF 84 (state byte at 68 shifts
+    /// what follows by one), packet_unit_walking 0x09FD 90 (moveStartTime at 37, MoveData[6] at 67); the name follows.
+    /// Common: objecttype 4, AID 5, GID 9, speed 13, job 23.
+    /// </summary>
+    internal static RathenaUnit? TryParseUnitPacket(ushort id, byte[] d)
+    {
+        int header = id switch { 0x09FE => 83, 0x09FF => 84, 0x09FD => 90, _ => 0 };
+        if (header == 0 || d.Length < header) return null;
+        var kind = (RathenaUnitKind)d[4];
+        uint aid = Pkt.U32(d, 5);
+        int speed = Pkt.I16(d, 13), job = Pkt.U16(d, 23);
+        string name = Pkt.Str(d, header, 24);
+        if (id == 0x09FD)
+        {
+            var (fx, fy, tx, ty) = Pkt.MoveData(d, 67);
+            return new RathenaUnit(aid, kind, job, name, fx, fy, 0, speed, Pkt.I16(d, 75), Pkt.I32(d, 83), Pkt.I32(d, 79),
+                d[87] != 0, true, tx, ty, 0);
+        }
+        var (x, y, dir) = Pkt.PosDir(d, 63);
+        if (id == 0x09FE)
+            return new RathenaUnit(aid, kind, job, name, x, y, dir, speed, Pkt.I16(d, 68), Pkt.I32(d, 76), Pkt.I32(d, 72),
+                d[80] != 0, false, x, y, 0);
+        return new RathenaUnit(aid, kind, job, name, x, y, dir, speed, Pkt.I16(d, 69), Pkt.I32(d, 77), Pkt.I32(d, 73),
+            d[81] != 0, false, x, y, d[68]);
     }
 
     public void Dispose()
     {
-        Alive = false;
+        _alive = false;
+        _outbound.Writer.TryComplete();
         _stop.Cancel();
         _map.Dispose();
         _stop.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena refused login of {User}: 0x{Id:X4}")]
+    private static partial void LogLoginRefused(ILogger log, string user, ushort id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena refused to create {Name}: 0x{Id:X4}")]
+    private static partial void LogCharRefused(ILogger log, string name, ushort id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "rAthena character {Name} created for {User}")]
+    private static partial void LogCharCreated(ILogger log, string name, string user);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena char server gave no map for {Name}")]
+    private static partial void LogNoMap(ILogger log, string name);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena map server refused {Name}")]
+    private static partial void LogMapRefused(ILogger log, string name);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "rAthena: {Name} (job {Job}, lv {Level}) is in {Map} at {X},{Y}")]
+    private static partial void LogEntered(ILogger log, string name, int job, int level, string map, int x, int y);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "rAthena: {Name} moved to {Map} {X},{Y}")]
+    private static partial void LogWarped(ILogger log, string name, string map, int x, int y);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "hybrid warp handler failed")]
+    private static partial void LogWarpHandlerFailed(ILogger log, Exception e);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena connection of {Name} broke: {Error}")]
+    private static partial void LogReadFailed(ILogger log, string name, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "rAthena connection of {Name} closed")]
+    private static partial void LogClosed(ILogger log, string name);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena events of {Name} over {Max} undrained: dropping new ones")]
+    private static partial void LogQueueFull(ILogger log, string name, int max);
 }

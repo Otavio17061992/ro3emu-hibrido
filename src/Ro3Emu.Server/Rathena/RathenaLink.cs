@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -25,6 +26,9 @@ public sealed partial class RathenaLink : IDisposable
     public int LoginPort { get; }
     public string Pin { get; }
 
+    /// <summary>The PACKETVER 20200401 packet sizes every connection of this link frames with.</summary>
+    internal RoPacketTable PacketTable { get; } = RoPacketTable.Empty;
+
     private sealed record MapCalibration(long SceneEntry, int OffsetX, int OffsetZ, bool Ok);
 
     public RathenaLink(IConfiguration configuration, IOptions<ServerOptions> options, ILogger<RathenaLink> log)
@@ -32,7 +36,7 @@ public sealed partial class RathenaLink : IDisposable
         _log = log;
         var section = configuration.GetSection("Rathena");
         Host = section["Host"] ?? "127.0.0.1";
-        LoginPort = int.TryParse(section["LoginPort"], out var port) ? port : 6900;
+        LoginPort = int.TryParse(section["LoginPort"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var port) ? port : 6900;
         Pin = section["Pin"] ?? "1234";
         string dir = Path.Combine(options.Value.DataDir, "rathena");
         string table = Path.Combine(dir, "packet_lengths_20200401.txt");
@@ -40,10 +44,10 @@ public sealed partial class RathenaLink : IDisposable
         Enabled = !string.Equals(section["Enabled"], "false", StringComparison.OrdinalIgnoreCase) && File.Exists(table) && File.Exists(calibration);
         if (!Enabled)
         {
-            _log.LogWarning("Rathena hybrid mode OFF (missing {Dir} files or Rathena:Enabled=false)", dir);
+            LogOff(_log, dir);
             return;
         }
-        RoConnection.LoadTable(table);
+        PacketTable = RoPacketTable.Load(table);
         Game.SessionRegistry.AccountGone = Leave;
         using var doc = JsonDocument.Parse(File.ReadAllBytes(calibration));
         foreach (var m in doc.RootElement.GetProperty("maps").EnumerateObject())
@@ -54,7 +58,7 @@ public sealed partial class RathenaLink : IDisposable
             _maps[m.Name] = cal;
             if (scene != 0 && cal.Ok) _rathenaMapOfScene.TryAdd(scene, m.Name);
         }
-        _log.LogInformation("Rathena hybrid mode ON: {Host}:{Port}, {Maps} calibrated maps", Host, LoginPort, _maps.Count(m => m.Value.Ok && m.Value.SceneEntry != 0));
+        LogOn(_log, Host, LoginPort, _maps.Count(m => m.Value.Ok && m.Value.SceneEntry != 0));
     }
 
     /// <summary>rAthena's answer to a user name and password: true accepted, false refused, null when the login server is unreachable.</summary>
@@ -62,14 +66,14 @@ public sealed partial class RathenaLink : IDisposable
     {
         try
         {
-            using var login = await RoConnection.ConnectAsync(Host, LoginPort);
+            using var login = await RoConnection.ConnectAsync(Host, LoginPort, PacketTable);
             await login.SendAsync(LoginPacket(user, pass));
             var reply = await login.ReadPacketAsync();
             return reply?.Id == 0x0AC4;
         }
-        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException)
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidDataException or TimeoutException)
         {
-            _log.LogWarning("rAthena login server {Host}:{Port} unreachable: {Error}", Host, LoginPort, e.Message);
+            LogLoginUnreachable(_log, Host, LoginPort, e.Message);
             return null;
         }
     }
@@ -97,9 +101,10 @@ public sealed partial class RathenaLink : IDisposable
             player.Warped += c => OnWarp?.Invoke(account, c);
             return player.Character;
         }
-        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidOperationException)
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or InvalidOperationException
+                                       or InvalidDataException or TimeoutException)
         {
-            _log.LogWarning("rAthena enter for {Account} failed: {Error}", account, e.Message);
+            LogEnterFailed(_log, account, e.Message);
             return null;
         }
     }
@@ -146,4 +151,16 @@ public sealed partial class RathenaLink : IDisposable
         foreach (var p in _players.Values) p.Dispose();
         _players.Clear();
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Rathena hybrid mode OFF (missing {Dir} files or Rathena:Enabled=false)")]
+    private static partial void LogOff(ILogger log, string dir);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rathena hybrid mode ON: {Host}:{Port}, {Maps} calibrated maps")]
+    private static partial void LogOn(ILogger log, string host, int port, int maps);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena login server {Host}:{Port} unreachable: {Error}")]
+    private static partial void LogLoginUnreachable(ILogger log, string host, int port, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena enter for {Account} failed: {Error}")]
+    private static partial void LogEnterFailed(ILogger log, string account, string error);
 }
