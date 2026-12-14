@@ -97,8 +97,16 @@ public sealed partial class HybridCombat(
 
     public void OnLock(GameSession s, long targetId)
     {
-        if (s.Account is not { } acc || !_states.TryGetValue(acc, out var st)) return;
-        if (targetId == 0 || !HybridUid.IsHybrid(targetId) || HybridUid.ToAid(targetId) != st.ActiveTargetAid) st.ActiveTargetAid = 0;
+        if (s.Account is not { } acc) return;
+        if (_states.TryGetValue(acc, out var st)
+            && (targetId == 0 || !HybridUid.IsHybrid(targetId) || HybridUid.ToAid(targetId) != st.ActiveTargetAid)) st.ActiveTargetAid = 0;
+        if (link.Player(acc) is not { } player || s.Dead || s.SceneLoading) return;
+        if (!HybridUid.IsHybrid(targetId) || !mirror.TryGetAliveMonster(acc, HybridUid.ToAid(targetId), out var mob))
+        {
+            player.CancelApproach();
+            return;
+        }
+        if (player.Approach(mob.Aid)) Timing(acc, $"31029 lock target={mob.Aid}: walking ahead of the attack");
     }
 
     /// <summary>

@@ -32,6 +32,8 @@ public sealed partial class RathenaPlayer : IDisposable
     private volatile bool _portalArmed;
     private readonly TimeProvider _clock;
     private long _attackTarget; // AID of the continuous attack, 0 none
+    private long _approachTarget; // AID locked in RO3 and walked to before its attack (Approach), 0 none
+    private long _approachUntilMs;
     private int _attackRadius;
     private long _lastChaseMs;
     private volatile int _attackRange = 1;
@@ -67,6 +69,10 @@ public sealed partial class RathenaPlayer : IDisposable
     /// <summary>Shortest gap between two chases of the same attack (<see cref="ChaseTarget"/>), so an unreachable target
     /// cannot make rAthena and the bridge answer each other in a loop. (inferred)</summary>
     internal const long ChaseIntervalMs = 300;
+
+    /// <summary>How long after a lock (<see cref="Approach"/>) the walk toward the target holds back the RO3 player's
+    /// position reports while no attack (31102) came. (inferred: the client attacks within this once it arrives)</summary>
+    internal const long ApproachHoldMs = 2000;
 
     public RathenaChar Character { get => _character; private set => _character = value; }
 
@@ -125,6 +131,7 @@ public sealed partial class RathenaPlayer : IDisposable
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
         uint target = (uint)Interlocked.Read(ref _attackTarget);
+        if (target == 0 && now < Interlocked.Read(ref _approachUntilMs)) target = (uint)Interlocked.Read(ref _approachTarget);
         if (target != 0)
         {
             if (Units.TryGetValue(target, out var t) && !t.Dead)
@@ -193,6 +200,7 @@ public sealed partial class RathenaPlayer : IDisposable
             int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y)) : 0;
             Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
             Interlocked.Exchange(ref _attackTarget, targetAid);
+            Interlocked.Exchange(ref _approachTarget, 0);
             if (t != null && start > _attackRange) WalkTo(t.X, t.Y); // as ChaseTarget, without waiting for rAthena's 0x0139
         }
         var p = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
@@ -218,7 +226,32 @@ public sealed partial class RathenaPlayer : IDisposable
     public uint AttackTarget => (uint)Interlocked.Read(ref _attackTarget);
 
     /// <summary>Stops holding back position reports for the attack (interrupt, death, walk away, target gone).</summary>
-    public void ClearAttackHold() => Interlocked.Exchange(ref _attackTarget, 0);
+    public void ClearAttackHold()
+    {
+        Interlocked.Exchange(ref _attackTarget, 0);
+        Interlocked.Exchange(ref _approachTarget, 0);
+    }
+
+    /// <summary>
+    /// The RO3 player locked a mob (31029): its client walks there and sends the attack (31102) only on arrival, while
+    /// the rAthena character would trail its position reports by a few cells and start its swings that much later. So
+    /// the character starts walking to the target now (CZ_REQUEST_MOVE2 0x035F, no attack) and RO3's own reports near
+    /// it are held back for <see cref="ApproachHoldMs"/>. True when it walked.
+    /// </summary>
+    public bool Approach(uint targetAid)
+    {
+        if (!Alive || Interlocked.Read(ref _attackTarget) == targetAid || !Units.TryGetValue(targetAid, out var t) || t.Dead) return false;
+        int start = Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y));
+        if (start <= _attackRange) return false;
+        Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
+        Interlocked.Exchange(ref _approachTarget, targetAid);
+        Interlocked.Exchange(ref _approachUntilMs, NowMs + ApproachHoldMs);
+        WalkTo(t.X, t.Y);
+        return true;
+    }
+
+    /// <summary>The lock went to nothing or elsewhere: RO3's position reports count again.</summary>
+    public void CancelApproach() => Interlocked.Exchange(ref _approachTarget, 0);
 
     /// <summary>Asks rAthena for a unit's name (CZ_REQNAME2 0x0368); the answer comes as a <see cref="UnitNameUpdatedEvent"/>.</summary>
     public void RequestName(uint aid)
