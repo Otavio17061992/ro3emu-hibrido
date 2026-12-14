@@ -64,7 +64,12 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: rAthena status/EXP packet mapping (`0x00BD`/`0x00B0`/`0x00B1`/`0x0ACB`/`0x00BB`) into RO3 `5066`/`5067`/`31008`/`31048` and isolating native `StatSheet` recalc.
   - **Gemini**: Unit tests for RO1 stat/EXP sync and progression edge cases.
-**Plans**: TBD
+**Plans:** 3 plans
+
+Plans:
+- [ ] 03-01-PLAN.md — rAthena `PACKETVER 20200401` progression protocol (`0x00BD`/`0x00BE`/`0x00BC`/`0x0141`/`0x0ACB`/`0x019B`/`0x00BB`, `CHARACTER_INFO` `JobLevel`, `Sp*` constants, 6 immutable events, `RaiseStat`, and 7 pure parsers) (`**Executor:** claude`)
+- [ ] 03-02-PLAN.md — `Ro1StatRules`, `IHybridProgression`, `HybridProgression` (`5066`/`5067`/`31008`/`31048`/`31322` coalesced sync, `31500`/`31501`/`31504` RO1 rules, `CharacterStatsService.Sheet` isolation), `HybridSync` & `CoreComposition` wiring (`**Executor:** claude`)
+- [ ] 03-03-PLAN.md — `FakeRathenaServer` progression extensions (`0x00BB` capture & packet builders), `RathenaProtocolTests` parser/`Ro1StatRules` tests, `HybridProgressionTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
 
 ### Phase 4: RO1 Items & Drops
 **Goal**: Complete the `prt_fild08` hunting loop: see monster drops on the ground, pick them up into the RO3 bag, see RO1 weight/zeny, and drink RO1 potions to recover HP/SP.
@@ -110,7 +115,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
-| 3. RO1 Progression | 0/0 | Not started | - |
+| 3. RO1 Progression | 0/3 | Planned | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
