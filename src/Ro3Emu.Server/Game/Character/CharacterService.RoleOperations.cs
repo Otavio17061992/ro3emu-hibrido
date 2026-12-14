@@ -163,7 +163,7 @@ public sealed partial class CharacterService
     {
         using var gate = await LockAsync(session);
         int result = req.LieQuickUse != 0 ? ErrorCodes.Parameter
-            : req.EntryItem != 0 && !session.Items.Any(i => i.Grid == 0 && i.Entry == req.EntryItem && i.Stack > 0)
+            : req.EntryItem != 0 && !BagItems(session).Any(i => i.Grid == 0 && i.Entry == req.EntryItem && i.Stack > 0)
                 ? ErrorCodes.ItemMissing
             : req.EntryItem != 0 && (data.Row("ItemConfig", req.EntryItem) is not { } row || !CanUseItemEffects(row))
                 ? ErrorCodes.FeatureUnavailable : 0;
@@ -270,6 +270,12 @@ public sealed partial class CharacterService
     /// <summary>31335 moves owned GUID/count batches between normal tabs and Merchant cart pack 100.</summary>
     public async Task CareerSpecialTransferAsync(GameSession session, CareerSpecialTransferItemsReq req)
     {
+        if (HybridItems?.OwnsInventory(session) == true)
+        {
+            // rAthena's cart is its own (pc_putitemtocart): not this pack
+            await session.SendGameAsync(CareerSpecialTransfer, new CareerSpecialTransferItemsRsp { Result = ErrorCodes.FeatureUnavailable });
+            return;
+        }
         using var gate = await LockAsync(session);
         int capacity = CareerPackCapacity(session);
         int source = req.TransType == CareerSpecialTransferItemsType.ToCart ? 0 : 100;
@@ -343,9 +349,10 @@ public sealed partial class CharacterService
     public async Task ShortcutBarSaveAsync(GameSession session, ShortcutBarSaveReq req)
     {
         using var gate = await LockAsync(session);
+        var bag = BagItems(session);
         int result = req.SlotIndex is < 0 or >= ShortcutSlotLimit ? ErrorCodes.Parameter
-            : req.ItemGuid != 0 && !session.Items.Any(i => i.Guid == req.ItemGuid && i.Grid == 0) ? ErrorCodes.ItemMissing
-            : req.ItemGuid != 0 && session.Items.First(i => i.Guid == req.ItemGuid) is { } item
+            : req.ItemGuid != 0 && !bag.Any(i => i.Guid == req.ItemGuid && i.Grid == 0) ? ErrorCodes.ItemMissing
+            : req.ItemGuid != 0 && bag.First(i => i.Guid == req.ItemGuid) is { } item
                 && (data.Row("ItemConfig", item.Entry) is not { } row || !CanUseItemEffects(row))
                 ? ErrorCodes.FeatureUnavailable : 0;
         if (result == 0)

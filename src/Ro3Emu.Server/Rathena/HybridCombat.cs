@@ -95,13 +95,22 @@ public sealed partial class HybridCombat(
 
     // ---- RO3 requests ----
 
+    /// <summary>A lock (31029) on a mirrored floor item: Rathena.HybridInventory.PickUp, set by HybridSync.</summary>
+    public Func<GameSession, long, bool>? FloorItemLocked { get; set; }
+
     public void OnLock(GameSession s, long targetId)
     {
         if (s.Account is not { } acc) return;
         if (_states.TryGetValue(acc, out var st)
             && (targetId == 0 || !HybridUid.IsHybrid(targetId) || HybridUid.ToAid(targetId) != st.ActiveTargetAid)) st.ActiveTargetAid = 0;
         if (link.Player(acc) is not { } player || s.Dead || s.SceneLoading) return;
-        if (!HybridUid.IsHybrid(targetId) || !mirror.TryGetAliveMonster(acc, HybridUid.ToAid(targetId), out var mob))
+        if (HybridUid.IsFloorItem(targetId))
+        {
+            player.CancelApproach();
+            FloorItemLocked?.Invoke(s, targetId);
+            return;
+        }
+        if (!HybridUid.IsUnit(targetId) || !mirror.TryGetAliveMonster(acc, HybridUid.ToAid(targetId), out var mob))
         {
             player.CancelApproach();
             return;

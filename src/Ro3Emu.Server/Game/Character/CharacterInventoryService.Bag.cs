@@ -18,6 +18,7 @@ public sealed partial class CharacterInventoryService
 
     public async Task<string> ClearBagAsync(GameSession session)
     {
+        if (character.HybridItems?.OwnsInventory(session) == true) return "The bag belongs to rAthena: drop items there.";
         using var _ = await LockAsync(session);
         var removed = session.Items.Where(i => i.Grid == 0 && !EmblemService.IsReserved(session, i) && !TotemService.IsReserved(session, i)).ToList();
         var next = session.Items.Except(removed).Select(i => i.Clone()).ToList();
@@ -52,7 +53,14 @@ public sealed partial class CharacterInventoryService
     internal Task<int> AutoUseItemAsync(GameSession session, long guid) =>
         UseItemCoreAsync(session, new ItemUseReq { ItemGuid = guid, ItemCount = 1 }, reply: false);
 
+    /// <summary>A hybrid session's item goes to rAthena (Rathena.HybridInventory); every other one is used here.</summary>
     internal async Task<int> UseItemCoreAsync(GameSession session, ItemUseReq req, bool reply)
+    {
+        if (character.HybridItems is { } hybrid && await hybrid.TryUseItemAsync(session, req, reply) is { } code) return code;
+        return await UseOwnItemAsync(session, req, reply);
+    }
+
+    private async Task<int> UseOwnItemAsync(GameSession session, ItemUseReq req, bool reply)
     {
         if (session.Role == null)
         {
@@ -297,6 +305,13 @@ public sealed partial class CharacterInventoryService
     /// <summary>31301 sort: items of the pack ordered by ItemConfig._iSort then id; the reply must echo the request.</summary>
     public async Task SortAsync(GameSession session, ArrangeItemReq req)
     {
+        if (character.HybridItems?.OwnsInventory(session) == true)
+        {
+            // rAthena keeps its slot order; the bag is shown again in it
+            await session.SendGameAsync(PackItems, new ArrangeItemRes { Result = 0, Req = req });
+            await SyncItemsAsync(session);
+            return;
+        }
         using var _ = await LockAsync(session);
         int pack = (int)req.PackType;
         var staged = session.Items.Select(i => i.Clone()).ToList();

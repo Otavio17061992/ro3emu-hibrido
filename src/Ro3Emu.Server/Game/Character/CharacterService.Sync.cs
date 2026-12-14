@@ -145,8 +145,11 @@ public sealed partial class CharacterService
         info.ItemCds = preferences.ItemCds?.Clone();
         info.ShareCds = preferences.ShareCds?.Clone();
         foreach (var (entry, used) in CurrentUseTimes(preferences)) info.UseTimes[entry] = used;
-        var bag = session.Items.Where(i => i.Grid == 0).ToList();
+        var hybrid = HybridItems?.ItemsOf(session);
+        var source = hybrid ?? session.Items;
+        var bag = source.Where(i => i.Grid == 0).ToList();
         var packs = bag.Select(i => i.Pack).ToHashSet();
+        if (hybrid != null) packs.Add(1); // rAthena's bag: pack 1 even while empty (an empty 5009 builds no bag)
         if (session.Synced.GetValueOrDefault(ItemsSync) is DBItemsInfo sent) packs.UnionWith(sent.PackInfo.Keys);
         foreach (var pack in packs.Order())
         {
@@ -157,9 +160,10 @@ public sealed partial class CharacterService
         // Keep the core currencies plus liveness (5) even at zero, and project earned reward currencies such as 407.
         foreach (var id in new[] { ZenyId, 2, 3, 5 }.Concat(p.Currency.Keys).Distinct().Order())
             info.Currency[id] = p.Currency.GetValueOrDefault(id);
+        if (HybridItems?.ZenyOf(session) is { } zeny) info.Currency[ZenyId] = zeny;
         // Cards in equipment sockets: storagePack.cardInfo[grid].cardSlotInfo[socket]. Absent until the
         // first card is inserted; afterwards kept (possibly empty) so a removal travels as map deletions, not a reset.
-        var socketed = session.Items.Where(i => i.Grid < 0).ToList();
+        var socketed = source.Where(i => i.Grid < 0).ToList();
         if (socketed.Count > 0 || session.Synced.GetValueOrDefault(ItemsSync) is DBItemsInfo { StoragePack: not null })
         {
             info.StoragePack = new DBStoragePack();
@@ -179,6 +183,12 @@ public sealed partial class CharacterService
     internal DBEquipInfo BuildEquip(GameSession session)
     {
         var info = session.Profile.EquipmentPlans.Clone();
+        if (HybridItems?.ItemsOf(session) is { } hybrid)
+        {
+            // rAthena's worn gear only: RO3's refine levels and resonance belong to the SQLite gear
+            foreach (var item in hybrid.Where(i => i.Grid > 0)) info.Items[item.Guid] = ItemInfo(item);
+            return info;
+        }
         var levels = session.Profile.EquipLevels;
         for (int grid = 1; grid <= EquipInfoSlots; grid++)
         {

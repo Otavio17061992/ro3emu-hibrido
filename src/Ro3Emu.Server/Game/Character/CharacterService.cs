@@ -228,6 +228,12 @@ public sealed partial class CharacterService(RoleStore roles, ItemStore itemStor
     /// <summary>Hybrid mode: rAthena's levels, EXP and stats (Rathena.HybridProgression); null when the link is off.</summary>
     public IHybridProgression? Hybrid { get; set; }
 
+    /// <summary>Hybrid mode: rAthena's items, worn gear and zeny (Rathena.HybridInventory); null when the link is off.</summary>
+    public IHybridInventory? HybridItems { get; set; }
+
+    /// <summary>The items a bag request checks against: rAthena's for a hybrid session, else the session's own.</summary>
+    internal IReadOnlyList<InvItem> BagItems(GameSession session) => HybridItems?.ItemsOf(session) ?? session.Items;
+
     public void Refresh(GameSession session) => _stats.Refresh(session);
     internal RoleDetailInfo DetailInfo(GameSession session) => _stats.DetailInfo(session);
     internal void ReuseStatsInThisWork(GameSession session) => _stats.ReuseStatsInThisWork(session);

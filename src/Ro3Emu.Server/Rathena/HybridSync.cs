@@ -10,7 +10,8 @@ namespace Ro3Emu.Server.Rathena;
 /// <see cref="RathenaLink.Ro3Walked"/> from RoleSessionService.WalkAsync. Nothing is subscribed when the link is off.
 /// </summary>
 public sealed partial class HybridSync(
-    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, HybridProgression progression, GameLoop loop, SessionRegistry sessions, SceneService scene,
+    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, HybridProgression progression, HybridInventory inventory, GameLoop loop,
+    SessionRegistry sessions, SceneService scene,
     WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService, ChatService chat,
     ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
 {
@@ -27,6 +28,8 @@ public sealed partial class HybridSync(
         combatService.Hybrid = combat;
         characterService.HybridVitals = combat.GetVitals;
         characterService.Hybrid = progression;
+        characterService.HybridItems = inventory;
+        combat.FloorItemLocked = inventory.PickUp;
         chat.HybridCommand = SendCommand;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
         scene.HybridPortalTouched = OnPortalTouched;
@@ -92,6 +95,7 @@ public sealed partial class HybridSync(
         public bool WarpPending, Vitals, Maxima;
         public HybridLifeChange Life;
         public HybridProgression.ProgressionChange Progression { get; } = new();
+        public HybridInventory.InventoryChange Inventory { get; } = new();
     }
 
     /// <summary>
@@ -113,6 +117,7 @@ public sealed partial class HybridSync(
         if (self.Vitals || self.Life != HybridLifeChange.None)
             loop.PostOwned(session, () => combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
         if (self.Progression.Any) loop.PostOwned(session, () => progression.PublishAsync(session, self.Progression), "hybrid progression");
+        if (self.Inventory.Any) loop.PostOwned(session, () => inventory.PublishAsync(session, self.Inventory), "hybrid inventory");
         if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
     }
 
@@ -124,12 +129,15 @@ public sealed partial class HybridSync(
             case PlayerWarpedEvent w:
                 // what the client shows of the old map leaves; the new map's units follow in this same queue
                 mirror.Forget(session, batch);
+                inventory.ForgetDrops(session, batch);
                 self.Warp = w.Character; // several warps in one tick: the last one wins
                 break;
             case PlayerDisconnectedEvent d:
                 mirror.Forget(session, batch);
+                inventory.ForgetDrops(session, batch);
                 combat.Clear(account);
                 progression.Clear(account);
+                inventory.Clear(account);
                 LogDisconnected(log, account, d.Reason);
                 break;
             case ActionPerformedEvent act: combat.ApplyAction(session, account, player, act, batch); break;
@@ -149,8 +157,30 @@ public sealed partial class HybridSync(
             case StatParamChangedEvent stat: progression.ApplyStatParam(account, player, stat, self.Progression); break;
             case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
             case ChatReplyEvent reply: loop.PostOwned(session, () => GmCommands.ReplyAsync(session, reply.Text), "hybrid chat"); break;
-            default: mirror.Apply(session, ev, batch); break;
+            default:
+                if (!DispatchItem(session, account, ev, batch, self.Inventory)) mirror.Apply(session, ev, batch);
+                break;
         }
+    }
+
+    /// <summary>The item events of Phase 4 (floor drops, inventory, zeny and weight); false for any other event.</summary>
+    private bool DispatchItem(GameSession session, string account, RathenaEvent ev, HybridTickBatch batch, HybridInventory.InventoryChange change)
+    {
+        switch (ev)
+        {
+            case FloorItemEnteredEvent e: inventory.ApplyFloorItemEntered(session, account, e, batch); break;
+            case FloorItemVanishedEvent e: inventory.ApplyFloorItemVanished(session, account, e, batch); break;
+            case InventoryStartEvent e: inventory.ApplyInventoryStart(account, e); break;
+            case InventoryNormalListEvent e: inventory.ApplyInventoryNormalList(account, e, change); break;
+            case InventoryEquipListEvent e: inventory.ApplyInventoryEquipList(account, e, change); break;
+            case InventoryEndEvent e: inventory.ApplyInventoryEnd(account, e, change); break;
+            case InventoryItemAddedEvent e: inventory.ApplyItemAdded(account, e, change); break;
+            case InventoryItemRemovedEvent e: inventory.ApplyItemRemoved(account, e, change); break;
+            case ItemUsedAckEvent e: inventory.ApplyItemUsed(account, e, change); break;
+            case InventoryParamChangedEvent e: inventory.ApplyInventoryParam(account, e, change); break;
+            default: return false;
+        }
+        return true;
     }
 
     /// <summary>A later life change of the same tick wins (dead then revived in one tick publishes the revive).</summary>
@@ -188,6 +218,7 @@ public sealed partial class HybridSync(
         mirror.Clear(account);
         combat.Clear(account);
         progression.Clear(account);
+        inventory.Clear(account);
         _pendingWarps.Remove(account);
     }
 
@@ -234,12 +265,15 @@ public sealed partial class HybridSync(
         await mirror.FlushSnapshotAsync(s); // units that came before 30005 SceneLoaded
         await combat.OnSceneLoadedAsync(s);
         await progression.OnSceneLoadedAsync(s);
+        await inventory.FlushDropsAsync(s);
+        await inventory.OnSceneLoadedAsync(s);
     }
 
     private async Task OnSceneResyncAsync(GameSession s)
     {
         await mirror.FlushSnapshotAsync(s);
         await progression.OnSceneResyncAsync(s);
+        await inventory.FlushDropsAsync(s);
     }
 
     /// <summary>
@@ -253,6 +287,7 @@ public sealed partial class HybridSync(
         if (link.Player(account) is { } p && link.ToRo3(p.Character.Map, p.Character.X, p.Character.Y)?.Scene == s.SceneEntry)
             return Task.CompletedTask;
         mirror.ClearScene(account, s.SceneEntry);
+        inventory.ClearSceneDrops(account, s.SceneEntry);
         return Task.CompletedTask;
     }
 
