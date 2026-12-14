@@ -82,7 +82,13 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: Ground-drop 3D entity/click design (repurposed interactable entity vs client hook) and `PACKETVER 20200401` inventory/drop/use packets.
   - **Gemini**: RO1→RO3 item ID mapping table (potions, `prt_fild08` drops, beginner gear), unit tests.
-**Plans**: TBD
+**Plans:** 4 plans
+
+Plans:
+- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
+- [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
+- [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
 
 ### Phase 5: RO1 NPCs & Dialogues
 **Goal**: Interact with classic rAthena NPCs (Kafra, Healer, shops) in 3D with dynamic server-driven dialogues, menus, teleport/storage, and buy/sell transactions.
@@ -95,7 +101,13 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: Mandatory lead for `src/Ro3Emu.ClientHooks` dynamic dialog UI hook and rAthena NPC/shop/storage packets.
   - **Gemini**: Packet fixture tests, NPC/shop mapping data, documentation.
-**Plans**: TBD
+**Plans:** 4 plans
+
+Plans:
+- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
+- [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
+- [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
 
 ### Phase 6: RO1 Skills
 **Goal**: Cast active RO1 skills directly from the F1–F12 top hotbar with rAthena cast times, SP costs, cooldowns, and effects.
@@ -107,7 +119,13 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: rAthena skill packet protocol, `SkillCastingService` bypass, and any `ClientHooks` overrides for RO3 client cast validation.
   - **Gemini**: RO1→RO3 skill visual mapping table, unit tests, final verification docs.
-**Plans**: TBD
+**Plans:** 4 plans
+
+Plans:
+- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
+- [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
+- [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
 
 ## Progress
 
@@ -116,6 +134,6 @@ Plans:
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
-| 4. RO1 Items & Drops | 0/0 | Not started | - |
+| 4. RO1 Items & Drops | 0/4 | Planned (04-01 Gemini ready) | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
