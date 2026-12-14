@@ -22,9 +22,9 @@
 
 ### Phase 2: RO1 Combat
 
-- [ ] **COMB-01**: Intercept RO3 target lock (`31029`) and normal attack requests (`31102`) in hybrid mode and forward `CZ_REQUEST_ACT2` (`0x0437`, attack/continuous attack) to rAthena while suppressing native RO3 damage formulas and `AttackLoop` timers.
-- [ ] **COMB-02**: Translate rAthena combat actions (`ZC_NOTIFY_ACT3` `0x08C8`), mob HP updates (`0x0977`), and unit death (`0x0080` vanish type 1) into RO3 combat visuals (`31100` `UseInSkill`, `31101` `SkillHit`, `31048` `AoiAttrChange`, `31049` `EntityBaseChange`) showing swings, damage numbers, HP bars, and death animations.
-- [ ] **COMB-03**: Sync player damage taken, player death state, and respawn (`CZ_RESTART` `0x00B2`) between rAthena and RO3 (`31013` `Relive`), keeping map/position authoritative from rAthena.
+- [x] **COMB-01**: Intercept RO3 target lock (`31029`) and normal attack requests (`31102`) in hybrid mode and forward `CZ_REQUEST_ACT2` (`0x0437`, attack/continuous attack) to rAthena while suppressing native RO3 damage formulas and `AttackLoop` timers.
+- [x] **COMB-02**: Translate rAthena combat actions (`ZC_NOTIFY_ACT3` `0x08C8`), mob HP updates (`0x0977`), and unit death (`0x0080` vanish type 1) into RO3 combat visuals (`31100` `UseInSkill`, `31101` `SkillHit`, `31048` `AoiAttrChange`, `31049` `EntityBaseChange`) showing swings, damage numbers, HP bars, and death animations.
+- [x] **COMB-03**: Sync player damage taken, player death state, and respawn (`CZ_RESTART` `0x00B2`) between rAthena and RO3 (`31013` `Relive`), keeping map/position authoritative from rAthena.
 
 ### Phase 3: RO1 Progression
 
@@ -60,9 +60,9 @@
 | UNIT-02 | Phase 1 | Claude (GameLoop/AOI sync & UIDs) | Complete (01-03, 01-05) |
 | UNIT-03 | Phase 1 | Gemini (suppression following pattern) / Claude (edge cases) | Complete (01-04, 01-05) |
 | UNIT-04 | Phase 1 | Gemini (RO1→RO3 monster/NPC mapping table) | Complete (01-02) |
-| COMB-01 | Phase 2 | Claude (RO1 `0x0437` + combat hook) | Pending |
-| COMB-02 | Phase 2 | Claude (RO1 `0x08C8`/`0x0977` → RO3 `31100`/`31101`) | Pending |
-| COMB-03 | Phase 2 | Claude + Gemini (tests) | Pending |
+| COMB-01 | Phase 2 | Claude (RO1 `0x0437` + combat hook) | Complete (02-01, 02-02, 02-03) |
+| COMB-02 | Phase 2 | Claude (RO1 `0x08C8`/`0x0977` → RO3 `31100`/`31101`) | Complete (02-01, 02-02, 02-03) |
+| COMB-03 | Phase 2 | Claude + Gemini (tests) | Complete (02-01, 02-02, 02-03) |
 | PROG-01 | Phase 3 | Claude (packet/sync contract) + Gemini (wiring/tests) | Pending |
 | PROG-02 | Phase 3 | Claude + Gemini | Pending |
 | ITEM-01 | Phase 4 | Claude (ground-drop visual/click design + packets) | Pending |

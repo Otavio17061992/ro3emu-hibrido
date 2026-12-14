@@ -181,4 +181,84 @@ public sealed class RathenaProtocolTests
     [InlineData(6, 90f)]
     public void Ro1DirToRo3FaceConvertsCounterClockwiseToClockwiseDegrees(int ro1Dir, float expectedFace) =>
         Assert.Equal(expectedFace, HybridUid.Ro1DirToRo3Face(ro1Dir));
+
+    [Theory]
+    [InlineData(0x08C8, 34)]
+    [InlineData(0x0977, 14)]
+    [InlineData(0x00B0, 8)]
+    [InlineData(0x00B1, 8)]
+    [InlineData(0x00B3, 3)]
+    [InlineData(0x0139, 16)]
+    [InlineData(0x013A, 4)]
+    [InlineData(0x0148, 8)]
+    public void RoPacketTableEmptyKnowsPhase2CombatPacketLengths(ushort opcode, int expectedLength) =>
+        Assert.Equal(expectedLength, RoPacketTable.Empty.Length(opcode));
+
+    [Fact]
+    public void TryParseActionPacketDecodesCombatAndNonCombatVariantsAndRejectsInvalidBuffers()
+    {
+        byte[] dual = FakeRathenaServer.BuildCombatAction(2_000_001, 110001001, damage: 40, actionType: 0, div: 1, damage2: 25,
+            srcSpeed: 420, dmgSpeed: 360, serverTick: 9999, isSpDamage: false);
+        var parsed = RathenaPlayer.TryParseActionPacket(dual);
+        Assert.NotNull(parsed);
+        Assert.Equal(2_000_001u, parsed.SrcId);
+        Assert.Equal(110001001u, parsed.TargetId);
+        Assert.Equal(9999u, parsed.ServerTick);
+        Assert.Equal(420, parsed.SrcSpeed);
+        Assert.Equal(360, parsed.DmgSpeed);
+        Assert.Equal(40, parsed.Damage);
+        Assert.Equal(25, parsed.Damage2);
+        Assert.Equal((short)1, parsed.Div);
+        Assert.Equal((byte)0, parsed.ActionType);
+        Assert.False(parsed.IsSpDamage);
+
+        byte[] crit = FakeRathenaServer.BuildCombatAction(2_000_001, 110001001, damage: 95, actionType: RathenaEvents.DmgCritical, div: 2);
+        var parsedCrit = RathenaPlayer.TryParseActionPacket(crit);
+        Assert.NotNull(parsedCrit);
+        Assert.Equal(RathenaEvents.DmgCritical, parsedCrit.ActionType);
+        Assert.Equal((short)2, parsedCrit.Div);
+
+        Assert.Null(RathenaPlayer.TryParseActionPacket(new byte[33]));
+        Assert.Null(RathenaPlayer.TryParseActionPacket(FakeRathenaServer.BuildMonsterHp(110001001, 50, 50)));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(8, true)]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    [InlineData(13, true)]
+    [InlineData(1, false)]  // DMG_PICKUP_ITEM
+    [InlineData(2, false)]  // DMG_SIT_DOWN
+    [InlineData(3, false)]  // DMG_STAND_UP
+    [InlineData(12, false)] // DMG_TOUCH
+    public void IsCombatActionFiltersOutNonCombatActionTypes(byte actionType, bool expected) =>
+        Assert.Equal(expected, RathenaEvents.IsCombatAction(actionType));
+
+    [Fact]
+    public void TryParseMonsterHpAndParChangeDecodeAndRejectTruncatedBuffers()
+    {
+        var hp = RathenaPlayer.TryParseMonsterHpPacket(FakeRathenaServer.BuildMonsterHp(110001001, 35, 50));
+        Assert.NotNull(hp);
+        Assert.Equal(110001001u, hp.Aid);
+        Assert.Equal(35, hp.Hp);
+        Assert.Equal(50, hp.MaxHp);
+        Assert.Null(RathenaPlayer.TryParseMonsterHpPacket(new byte[13]));
+        Assert.Null(RathenaPlayer.TryParseMonsterHpPacket(new byte[14])); // wrong opcode 0x0000
+
+        var par = RathenaPlayer.TryParseParChangePacket(FakeRathenaServer.BuildParChange(RathenaEvents.SpHp, 1800));
+        Assert.NotNull(par);
+        Assert.Equal(RathenaEvents.SpHp, par.VarId);
+        Assert.Equal(1800, par.Value);
+        Assert.Null(RathenaPlayer.TryParseParChangePacket(new byte[7]));
+        Assert.Null(RathenaPlayer.TryParseParChangePacket(new byte[8])); // wrong opcode 0x0000
+    }
+
+    [Theory]
+    [InlineData(true, 10, 4, true)]  // stop never forwarded while attacking
+    [InlineData(false, 0, 4, true)]  // inside attack chase radius
+    [InlineData(false, 4, 4, true)]  // on boundary of chase radius
+    [InlineData(false, 5, 4, false)] // deliberate walk away cancels attack
+    public void ShouldSuppressWalkForAttackHoldsStopsAndNearbyStepsOnly(bool stop, int cellsToTarget, int radius, bool suppressed) =>
+        Assert.Equal(suppressed, RathenaPlayer.ShouldSuppressWalkForAttack(stop, cellsToTarget, radius));
 }

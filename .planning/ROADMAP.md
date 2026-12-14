@@ -7,7 +7,7 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 ## Phases
 
 - [x] **Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)** — Harden the rAthena TCP/GameLoop bridge, suppress native RO3 field entities on hybrid maps, and mirror rAthena monsters and NPCs into 3D with RO1→RO3 model mappings.
-- [ ] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
+- [x] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
 - [ ] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
 - [ ] **Phase 4: RO1 Items & Drops** — Render and pick up rAthena floor drops, sync RO1 inventory/weight/zeny, and use RO1 potions/consumables.
 - [ ] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
@@ -52,7 +52,7 @@ Plans:
 Plans:
 - [x] 02-01-PLAN.md — rAthena `PACKETVER 20200401` combat protocol (`0x0437`/`0x08C8`/`0x0977`/`0x00B0`/`0x00B2`/`0x00B3`/`0x0148`/`0x0139`), immutable combat events, `Attack`/`Respawn`, `AttackHoldMs` guard, and pure parsers (`**Executor:** claude`)
 - [x] 02-02-PLAN.md — `HybridCombat`, `HybridWorldMirror` HP/corpse-delay/batch extensions, `HybridSync` dispatch, `CoreComposition`, and ultra-thin `Game/` delegates (`**Executor:** claude`)
-- [ ] 02-03-PLAN.md — `FakeRathenaServer` combat extensions, `RathenaProtocolTests` parser/hold tests, `HybridCombatTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
+- [x] 02-03-PLAN.md — `FakeRathenaServer` combat extensions, `RathenaProtocolTests` parser/hold tests, `HybridCombatTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
 
 ### Phase 3: RO1 Progression
 **Goal**: Killing monsters in `prt_fild08` grants RO1 Base/Job EXP and level-ups that appear accurately in the RO3 HUD, and allocating stats in `Alt+A` applies RO1 costs up to cap 99 on rAthena.
@@ -109,7 +109,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
-| 2. RO1 Combat | 2/3 | In progress (02-03 with Gemini) | - |
+| 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 0/0 | Not started | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |

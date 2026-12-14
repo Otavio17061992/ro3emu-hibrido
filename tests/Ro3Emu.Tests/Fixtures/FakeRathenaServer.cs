@@ -19,6 +19,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     private readonly TcpListener _mapListener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _cts = new();
     private readonly Channel<(int X, int Y)> _walks = Channel.CreateUnbounded<(int X, int Y)>();
+    private readonly Channel<(uint TargetAid, byte Action)> _attacks = Channel.CreateUnbounded<(uint TargetAid, byte Action)>();
+    private readonly Channel<byte> _restarts = Channel.CreateUnbounded<byte>();
     private readonly Channel<uint> _nameRequests = Channel.CreateUnbounded<uint>();
     private readonly Channel<bool> _loadEndAcks = Channel.CreateUnbounded<bool>();
     private readonly SemaphoreSlim _mapSendLock = new(1, 1);
@@ -69,10 +71,20 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x0088 10",
             "0x0091 22",
             "0x0095 30",
+            "0x00B0 8",
+            "0x00B1 8",
+            "0x00B2 3",
+            "0x00B3 3",
+            "0x0139 16",
+            "0x013A 4",
+            "0x0148 8",
             "0x0195 102",
             "0x035F 5",
             "0x0360 6",
             "0x0368 6",
+            "0x0437 7",
+            "0x08C8 34",
+            "0x0977 14",
             "0x09FD -1",
             "0x09FE -1",
             "0x09FF -1",
@@ -98,6 +110,20 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     {
         using var cts = new CancellationTokenSource(timeout);
         return await _walks.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadWalk(out (int X, int Y) walk) => _walks.Reader.TryRead(out walk);
+
+    public async Task<(uint TargetAid, byte Action)> WaitForAttackAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _attacks.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<byte> WaitForRestartAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _restarts.Reader.ReadAsync(cts.Token);
     }
 
     public async Task WaitForLoadEndAckAsync(TimeSpan timeout)
@@ -152,6 +178,28 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
 
     public Task SendWarpAsync(string map, int x, int y) =>
         SendRawAsync(BuildWarp(map, x, y));
+
+    public Task SendCombatActionAsync(uint srcId, uint targetId, int damage, byte actionType = 0, short div = 1, int damage2 = 0,
+        int srcSpeed = 500, int dmgSpeed = 400, uint serverTick = 1000, bool isSpDamage = false) =>
+        SendRawAsync(BuildCombatAction(srcId, targetId, damage, actionType, div, damage2, srcSpeed, dmgSpeed, serverTick, isSpDamage));
+
+    public Task SendMonsterHpAsync(uint aid, int hp, int maxHp) =>
+        SendRawAsync(BuildMonsterHp(aid, hp, maxHp));
+
+    public Task SendParChangeAsync(ushort varId, int value) =>
+        SendRawAsync(BuildParChange(varId, value));
+
+    public Task SendRestartAckAsync(byte type = 0) =>
+        SendRawAsync(BuildRestartAck(type));
+
+    public Task SendResurrectionAsync(uint aid, short type = 1) =>
+        SendRawAsync(BuildResurrection(aid, type));
+
+    public Task SendAttackRangeFailAsync(uint targetAid, short tx, short ty, short px, short py, short range = 1) =>
+        SendRawAsync(BuildAttackRangeFail(targetAid, tx, ty, px, py, range));
+
+    public Task SendAttackRangeAsync(short range) =>
+        SendRawAsync(BuildAttackRange(range));
 
     // ---- PACKETVER 20200401 builders ----
 
@@ -252,6 +300,74 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         Pkt.Str(p, 2, gat, 16);
         Pkt.W16(p, 18, (ushort)x);
         Pkt.W16(p, 20, (ushort)y);
+        return p;
+    }
+
+    public static byte[] BuildCombatAction(uint srcId, uint targetId, int damage, byte actionType = 0, short div = 1, int damage2 = 0,
+        int srcSpeed = 500, int dmgSpeed = 400, uint serverTick = 1000, bool isSpDamage = false)
+    {
+        byte[] p = Pkt.Make(34, 0x08C8);
+        Pkt.W32(p, 2, srcId);
+        Pkt.W32(p, 6, targetId);
+        Pkt.W32(p, 10, serverTick);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(14), srcSpeed);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(18), dmgSpeed);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(22), damage);
+        p[26] = (byte)(isSpDamage ? 1 : 0);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(27), div);
+        p[29] = actionType;
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(30), damage2);
+        return p;
+    }
+
+    public static byte[] BuildMonsterHp(uint aid, int hp, int maxHp)
+    {
+        byte[] p = Pkt.Make(14, 0x0977);
+        Pkt.W32(p, 2, aid);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(6), hp);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(10), maxHp);
+        return p;
+    }
+
+    public static byte[] BuildParChange(ushort varId, int value)
+    {
+        byte[] p = Pkt.Make(8, 0x00B0);
+        Pkt.W16(p, 2, varId);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(4), value);
+        return p;
+    }
+
+    public static byte[] BuildRestartAck(byte type = 0)
+    {
+        byte[] p = Pkt.Make(3, 0x00B3);
+        p[2] = type;
+        return p;
+    }
+
+    public static byte[] BuildResurrection(uint aid, short type = 1)
+    {
+        byte[] p = Pkt.Make(8, 0x0148);
+        Pkt.W32(p, 2, aid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(6), type);
+        return p;
+    }
+
+    public static byte[] BuildAttackRangeFail(uint targetAid, short tx, short ty, short px, short py, short range = 1)
+    {
+        byte[] p = Pkt.Make(16, 0x0139);
+        Pkt.W32(p, 2, targetAid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(6), tx);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(8), ty);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(10), px);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(12), py);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(14), range);
+        return p;
+    }
+
+    public static byte[] BuildAttackRange(short range)
+    {
+        byte[] p = Pkt.Make(4, 0x013A);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(2), range);
         return p;
     }
 
@@ -390,6 +506,14 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                     break;
                 case 0x007D: // LoadEndAck (2B total)
                     _loadEndAcks.Writer.TryWrite(true);
+                    break;
+                case 0x0437: // CZ_REQUEST_ACT2 (7B total: 2 id + 4 targetAid + 1 action)
+                    byte[] act = await ReadExactAsync(stream, 5, _cts.Token);
+                    _attacks.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(act.AsSpan(0, 4)), act[4]));
+                    break;
+                case 0x00B2: // CZ_RESTART (3B total: 2 id + 1 type)
+                    byte[] rst = await ReadExactAsync(stream, 1, _cts.Token);
+                    _restarts.Writer.TryWrite(rst[0]);
                     break;
                 default:
                     throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "Unexpected client packet 0x{0:X4}", id));
