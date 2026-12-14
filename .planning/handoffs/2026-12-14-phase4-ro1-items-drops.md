@@ -1,6 +1,6 @@
 # Handoff: Phase 4 — RO1 Items & Drops (Packets, Floor Drops, Bag Sync & Consumables)
 
-Status: pendente
+Status: feito
 
 ## Fase e planos
 
@@ -75,3 +75,13 @@ Completar o loop clássico de caça em `prt_fild08`: espelhar drops do rAthena (
 4. `dotnet format whitespace` limpo nos arquivos alterados.
 5. `04-02-SUMMARY.md` e `04-03-SUMMARY.md` criados (com seção "Notes for 04-04" documentando assinaturas, desvios e resultados de A1–A6 para o Gemini escrever `04-04`), `.planning/ROADMAP.md` e `.planning/STATE.md` atualizados (`3/4`), e este arquivo atualizado para `Status: feito` com hash dos commits.
 6. Avisar o usuário: **"Pode voltar ao Gemini."** (o Gemini assumirá o Plano `04-04` com a suíte loopback `HybridInventoryTests` e encerramento da Fase 4).
+
+## Resultado (Claude, 2026-12-14)
+
+- `04-02`: **`51b6cd8`** (Read rAthena drop, inventory and item use packets). A1–A4 foram confirmadas, com duas surpresas:
+  - `pc_takeitem` **não anda** até o item: recusa a mais de 2 células. Por isso `PickUpItem(itemAid, x, y)` anda primeiro e tenta de novo.
+  - O sucesso de 0x01C8 vai para a área toda, então ele é filtrado pelo AID do próprio jogador.
+- `04-03`: **`acf33e6`** (Mirror rAthena drops, bag, zeny and item use into RO3). Para manter a interface enxuta, `IHybridInventory` tem 4 membros e fornece itens sintéticos aos construtores nativos de 5009/5007. Os desvios estão no `04-03-SUMMARY.md`.
+- Testes: build sem warnings; testes híbridos 192/192; format limpo.
+- A5/A6 (clique na caixa do drop, cooldown 0 da poção, asas) **ficam para teste ao vivo** no cliente.
+- Próximo: `04-04` (Gemini). As instruções estão nas seções "Notes for 04-04" dos dois SUMMARYs.
