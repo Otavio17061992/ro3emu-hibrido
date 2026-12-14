@@ -27,6 +27,17 @@ public sealed partial class RathenaPlayer : IDisposable
     private long _lastWalkMs;
     private long _portalFrom = PackCell(-1, -1);
     private long _portalHoldUntilMs;
+    private long _arrival;
+    private volatile bool _portalArmed;
+
+    /// <summary>
+    /// Cells the RO3 player must get away from where it arrived (login or warp) before a touch of its client's portal walks
+    /// onto an RO1 warp again. RO1 drops a warped character next to the warp it leads to (prt_fild08 170,378 -> prontera
+    /// 156,26, outside prontera's 156,22 warp), but RO3 puts its own portal trigger on that very spot (sc_prontera_001
+    /// TravelPoint 36 at 156,26 radius 2; sc_prt_fild08_001 TravelPoint 2653 at 170,375): without this, every arrival
+    /// would touch the portal and warp straight back. (inferred)
+    /// </summary>
+    private const int PortalRearmCells = 4;
 
     /// <summary>rAthena npc.hpp e_job_types: JT_WARPNPC (NPC_RANGE1_START + 1) and JT_HIDDEN_WARP_NPC, the classes of
     /// "warp" script lines. clif_spawn_unit sends them like any NPC (0x09FE/0x09FF, type 0x6).</summary>
@@ -46,6 +57,7 @@ public sealed partial class RathenaPlayer : IDisposable
         _map = map;
         _character = character;
         _log = log;
+        _arrival = PackCell(character.X, character.Y);
     }
 
     /// <summary>The next event the reader queued, oldest first (drained on the game loop).</summary>
@@ -79,6 +91,7 @@ public sealed partial class RathenaPlayer : IDisposable
         long cell = PackCell(x, y);
         if (!Alive || Interlocked.Read(ref _lastWalk) == cell) return;
         long now = Environment.TickCount64;
+        if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
         if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
         Interlocked.Exchange(ref _lastWalk, cell);
@@ -97,7 +110,7 @@ public sealed partial class RathenaPlayer : IDisposable
     /// </summary>
     public bool WalkOntoNearestWarp(int x, int y, int reach)
     {
-        if (!Alive) return false;
+        if (!Alive || !_portalArmed) return false;
         long from = PackCell(x, y);
         RathenaUnit? best = null;
         int bestCells = int.MaxValue;
@@ -413,6 +426,8 @@ public sealed partial class RathenaPlayer : IDisposable
         Units.Clear();
         Send(Pkt.Make(2, 0x007D)); // CZ_NOTIFY_ACTORINIT (LoadEndAck): rAthena then sends the new map's units
         Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
+        Interlocked.Exchange(ref _arrival, PackCell(x, y));
+        _portalArmed = false;
         LogWarped(_log, Character.Name, map, x, y);
         Enqueue(new PlayerWarpedEvent(Character));
     }

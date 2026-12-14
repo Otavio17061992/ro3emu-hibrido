@@ -236,6 +236,12 @@ public sealed class HybridBridgeTests
             var link = server.Service<RathenaLink>();
             await server.UntilAsync(() => link.Player(bot.Account!)?.Units.Count == 3, "rAthena reader should receive the three NPCs");
 
+            // Arrived (login or warp) and not walked away yet: RO3 portal triggers sit on RO1 arrival spots, so a touch
+            // there must not send the character straight back
+            Assert.False(link.Ro3TouchedPortal(bot.Account!, 10111, 156.5f, 200.5f));
+            link.Ro3Walked(bot.Account!, 10111, 156.5f, 195.5f, stop: true);
+            Assert.Equal((156, 195), await fake.WaitForWalkAsync(TestServer.DefaultWait));
+
             // prontera is calibrated to scene 10111 with no offset: RO3 metres are RO1 cells
             Assert.False(link.Ro3TouchedPortal(bot.Account!, 10112, 156.5f, 195.5f)); // not the character's map
             Assert.False(link.Ro3TouchedPortal(bot.Account!, 10111, 140.5f, 150.5f)); // no warp within reach
@@ -243,7 +249,7 @@ public sealed class HybridBridgeTests
             Assert.Equal((156, 190), await fake.WaitForWalkAsync(TestServer.DefaultWait));
 
             // The RO3 player's own reports next to the portal do not cancel that walk; walking away does
-            link.Ro3Walked(bot.Account!, 10111, 156.5f, 196.5f, stop: true);
+            link.Ro3Walked(bot.Account!, 10111, 156.5f, 194.5f, stop: true);
             link.Ro3Walked(bot.Account!, 10111, 150.5f, 205.5f, stop: true);
             Assert.Equal((150, 205), await fake.WaitForWalkAsync(TestServer.DefaultWait));
         }
