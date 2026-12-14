@@ -143,3 +143,11 @@ Sincronizar a progressão autoritativa do rAthena (nível base/classe, EXP base/
   - A4 `e_notify_effect`: 0 = base level up, 1 = job level up (0x019B).
   - EXP vem por **0x0ACB** (int64); ordem do level-up: SP_BASELEVEL → SP_BASEEXP → SP_NEXTBASEEXP. Custo pré-renewal `1 + (v+9)/10` = `floor((v-1)/10)+2`, teto 99 (`player.conf`).
 - Desvio: o 31500 manda um 0x00BB por atributo com a quantidade toda (não um por ponto), para não estourar o canal de saída (128). Detalhes em `03-02-SUMMARY.md`.
+
+## Adendo (correções ao vivo depois do 03-02)
+
+- `a86d81b` — rastreio de diagnóstico em `<DataDir>/rathena/hybrid-progression.log` (5066/5067/0x00BD/publish); 31500 só limita a 99 o atributo que sobe (um personagem com atributo > 99 não trava mais a distribuição dos outros).
+- `6ca6239` — mapas com calibração fraca (`ok: false` mas com `sceneEntry`, hoje só `izlude`) são seguidos (warp, portais, caminhada); só os calibrados suprimem spawns/NPCs do RO3.
+- `17bfe7f` — chat do RO3: linha começando com `@` vai ao rAthena como CZ_REQUEST_CHAT 0x00F3 (`"<nome exato do rAthena> : <linha>"`); respostas 0x008E / 0x02C1 voltam como aviso (`GmCommands.ReplyAsync`). `ChatService.HybridCommand`, `HybridSync` com 13 deps. Teste: `RathenaProtocolTests.ChatReplyPacketsCarryRathenaAnswersAndRefuseOthers`.
+- `5bb885f` — 5067: `UsedAttrPoints` precificado pela tabela do RO3 (`CharacterService.StatCost`) e `AllAttrPoints = StatusPoints + isso`, porque o painel mostra "restantes" = all − custo RO3; assim mostra os pontos livres reais do rAthena. "Pts. exigidos" e o "+" continuam com custos do RO3 (cliente); o servidor valida pelo RO1 e recusa com resync.
+- **Para o 03-03:** cobrir os quatro pontos acima (em especial o 5067 com `AllAttrPoints`/`UsedAttrPoints` e o encaminhamento de `@`).
