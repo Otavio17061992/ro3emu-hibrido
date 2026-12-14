@@ -80,6 +80,7 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x0141 => 14, // ZC_COUPLESTATUS: statusType (uint32), defaultStatus, plusStatus
         0x0ACB => 12, // ZC_LONGLONGPAR_CHANGE: varID, amount (int64; EXP since PACKETVER 20170830)
         0x019B => 10, // ZC_NOTIFY_EFFECT: aid, effectId
+        0x02C1 => -1, // ZC_NPC_CHAT: len, accountID, color, message (clif_messagecolor, colored atcommand answers)
         _ => 0,
     };
 }

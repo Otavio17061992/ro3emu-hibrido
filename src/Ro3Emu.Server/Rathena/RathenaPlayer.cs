@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Threading.Channels;
 
 namespace Ro3Emu.Server.Rathena;
@@ -542,6 +543,7 @@ public sealed partial class RathenaPlayer : IDisposable
             0x00B1 => TryParseLongParChangePacket(d),
             0x0ACB => TryParseLongLongParChangePacket(d),
             0x019B => TryParseUnitEffectPacket(d),
+            0x008E or 0x02C1 => TryParseChatReplyPacket(d),
             _ => null,
         };
         if (ev is StatParamChangedEvent stat)
@@ -640,6 +642,36 @@ public sealed partial class RathenaPlayer : IDisposable
     /// <summary>ZC_LONGLONGPAR_CHANGE 0x0ACB: varID 2, amount 4 (int64).</summary>
     internal static StatParamChangedEvent? TryParseLongLongParChangePacket(byte[] d) =>
         d.Length < 12 || Pkt.U16(d, 0) != 0x0ACB ? null : new StatParamChangedEvent(Pkt.U16(d, 2), Pkt.I64(d, 4));
+
+    /// <summary>ZC_NOTIFY_PLAYERCHAT 0x008E: len 2, text 4; ZC_NPC_CHAT 0x02C1: len 2, accountID 4, color 8, text 12.</summary>
+    internal static ChatReplyEvent? TryParseChatReplyPacket(byte[] d)
+    {
+        int start = d.Length >= 4 && Pkt.U16(d, 0) == 0x008E ? 4 : d.Length >= 12 && Pkt.U16(d, 0) == 0x02C1 ? 12 : -1;
+        if (start < 0) return null;
+        int end = Array.IndexOf(d, (byte)0, start);
+        string text = Encoding.Latin1.GetString(d, start, (end < 0 ? d.Length : end) - start).Trim();
+        return text.Length == 0 ? null : new ChatReplyEvent(text);
+    }
+
+    /// <summary>
+    /// CZ_REQUEST_CHAT 0x00F3 (clif_packetdb.hpp <c>parseable_packet(0x00f3,-1,clif_parse_GlobalMessage,2,4)</c>): len, then
+    /// "name : message". clif_process_message kicks a player whose text does not start with its exact name, and runs an
+    /// @command (is_atcommand) instead of saying it; the group's permissions decide which commands work.
+    /// </summary>
+    public bool SendChat(string message)
+    {
+        if (!Alive || string.IsNullOrWhiteSpace(message)) return false;
+        var text = Encoding.Latin1.GetBytes($"{Character.Name} : {message.Trim()}");
+        if (text.Length > MaxChatBytes) return false;
+        var p = Pkt.Make(4 + text.Length + 1, 0x00F3);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        text.CopyTo(p, 4);
+        Send(p);
+        return true;
+    }
+
+    /// <summary>rAthena's CHAT_SIZE_MAX (255 + 1) less the NUL: a longer line is refused there.</summary>
+    private const int MaxChatBytes = 255;
 
     /// <summary>ZC_NOTIFY_EFFECT 0x019B: aid 2, effectId 6.</summary>
     internal static UnitEffectEvent? TryParseUnitEffectPacket(byte[] d) =>

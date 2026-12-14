@@ -24,6 +24,9 @@ public sealed partial class ChatService
     private readonly GuildStore _guilds;
     private readonly FriendStore _friends;
     private readonly CharacterService _character;
+
+    /// <summary>Hybrid mode: sends an @command line to the player's rAthena character (Rathena.HybridSync); true when sent.</summary>
+    public Func<GameSession, string, bool>? HybridCommand { get; set; }
     private readonly GameData _data;
     private readonly SessionRegistry _sessions;
     private readonly IOptions<ServerOptions> _options;
@@ -457,6 +460,8 @@ public sealed partial class ChatService
             return;
         }
 
+        if (await TryHybridCommandAsync(sender, req.Content, message)) return;
+
         if (_gm.IsCommand(req.Content))
         {
             // GM command: acknowledge the send (the client waits for it) but show the line to nobody.
@@ -500,6 +505,14 @@ public sealed partial class ChatService
     /// LC_ChatMessageHandler.lua:780-803 decodes extra_param.templateId=1 and commonData with teamId/senderRoleId;
     /// LC_DAL_Team.lua:3191-3282 subsequently resolves the link through PartyService.getParty.
     /// </summary>
+    /// <summary>An rAthena @command in hybrid mode: acknowledged like a GM line, shown to nobody; rAthena's answer comes back as a notice.</summary>
+    private async Task<bool> TryHybridCommandAsync(GameSession sender, string content, TextChatMessage message)
+    {
+        if (!content.TrimStart().StartsWith('@') || HybridCommand?.Invoke(sender, content.Trim()) != true) return false;
+        await DownAsync(sender, Cmd.SendText, new SendTextChatMessageResponse { ChatResult = true, Msg = message });
+        return true;
+    }
+
     private (Func<GameSession, string, Task> Run, string Args)? PlayerCommand(string? content)
     {
         var line = (content ?? "").TrimStart();

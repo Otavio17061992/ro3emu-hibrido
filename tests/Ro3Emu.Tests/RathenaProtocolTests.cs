@@ -261,4 +261,22 @@ public sealed class RathenaProtocolTests
     [InlineData(false, 5, 4, false)] // deliberate walk away cancels attack
     public void ShouldSuppressWalkForAttackHoldsStopsAndNearbyStepsOnly(bool stop, int cellsToTarget, int radius, bool suppressed) =>
         Assert.Equal(suppressed, RathenaPlayer.ShouldSuppressWalkForAttack(stop, cellsToTarget, radius));
+
+    [Fact]
+    public void ChatReplyPacketsCarryRathenaAnswersAndRefuseOthers()
+    {
+        byte[] text = System.Text.Encoding.Latin1.GetBytes("Stats reset.");
+        var plain = Pkt.Make(4 + text.Length + 1, 0x008E);
+        Pkt.W16(plain, 2, (ushort)plain.Length);
+        text.CopyTo(plain, 4);
+        Assert.Equal("Stats reset.", RathenaPlayer.TryParseChatReplyPacket(plain)?.Text);
+
+        var colored = Pkt.Make(12 + text.Length + 1, 0x02C1);
+        Pkt.W16(colored, 2, (ushort)colored.Length);
+        text.CopyTo(colored, 12);
+        Assert.Equal("Stats reset.", RathenaPlayer.TryParseChatReplyPacket(colored)?.Text);
+
+        Assert.Null(RathenaPlayer.TryParseChatReplyPacket(Pkt.Make(5, 0x008E))); // empty line
+        Assert.Null(RathenaPlayer.TryParseChatReplyPacket(Pkt.Make(8, 0x00B0)));
+    }
 }

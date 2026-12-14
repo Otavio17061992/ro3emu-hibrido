@@ -11,7 +11,7 @@ namespace Ro3Emu.Server.Rathena;
 /// </summary>
 public sealed partial class HybridSync(
     RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, HybridProgression progression, GameLoop loop, SessionRegistry sessions, SceneService scene,
-    WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService,
+    WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService, ChatService chat,
     ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
 {
     /// <summary>Events drained per session and tick (20 Hz): a burst of rAthena packets cannot stall the loop.</summary>
@@ -27,6 +27,7 @@ public sealed partial class HybridSync(
         combatService.Hybrid = combat;
         characterService.HybridVitals = combat.GetVitals;
         characterService.Hybrid = progression;
+        chat.HybridCommand = SendCommand;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
         scene.HybridPortalTouched = OnPortalTouched;
         scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
@@ -37,6 +38,14 @@ public sealed partial class HybridSync(
         scene.Resync.Subscribe(OnSceneResyncAsync);
         scene.Leaving.Subscribe(OnSceneLeavingAsync);
         loop.Add(this);
+    }
+
+    /// <summary>An @command typed in RO3's chat goes to rAthena as the character's own chat line (0x00F3).</summary>
+    private bool SendCommand(GameSession s, string line)
+    {
+        if (s.Account is not { } account || link.Player(account) is not { } player || !player.SendChat(line)) return false;
+        LogCommand(log, s.Role?.Name, line);
+        return true;
     }
 
     private void OnPortalTouched(GameSession s)
@@ -139,6 +148,7 @@ public sealed partial class HybridSync(
             case StatusChangeAckEvent ack: progression.ApplyStatusAck(account, ack, self.Progression); break;
             case StatParamChangedEvent stat: progression.ApplyStatParam(account, player, stat, self.Progression); break;
             case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
+            case ChatReplyEvent reply: loop.PostOwned(session, () => GmCommands.ReplyAsync(session, reply.Text), "hybrid chat"); break;
             default: mirror.Apply(session, ev, batch); break;
         }
     }
@@ -245,6 +255,9 @@ public sealed partial class HybridSync(
         mirror.ClearScene(account, s.SceneEntry);
         return Task.CompletedTask;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: {Name} sent the rAthena command {Line}")]
+    private static partial void LogCommand(ILogger log, string? name, string line);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Hybrid: rAthena sent {Name} to {Map} {X},{Y}, a map RO3 does not have")]
     private static partial void LogUnknownMap(ILogger log, string name, string map, int x, int y);

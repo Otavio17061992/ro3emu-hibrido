@@ -156,3 +156,9 @@ public sealed record StatParamChangedEvent(ushort VarId, long Value) : RathenaEv
 
 /// <summary>ZC_NOTIFY_EFFECT 0x019B, 10 bytes: aid, effectId (see <see cref="RathenaEvents.EffectBaseLevelUp"/>).</summary>
 public sealed record UnitEffectEvent(uint Aid, uint EffectId) : RathenaEvent;
+
+/// <summary>
+/// A line rAthena shows the player itself: ZC_NOTIFY_PLAYERCHAT 0x008E (clif.cpp clif_displaymessage, the answers of
+/// an @command, and the echo of the player's own chat) or ZC_NPC_CHAT 0x02C1 (clif_messagecolor).
+/// </summary>
+public sealed record ChatReplyEvent(string Text) : RathenaEvent;
