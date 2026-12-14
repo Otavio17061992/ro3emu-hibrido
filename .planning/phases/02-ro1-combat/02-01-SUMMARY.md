@@ -36,8 +36,8 @@
   - `Attack(aid, continuous = true)` sends 0x0437 with action 7 or 0.
   - `Respawn()` sends 0x00B2 with type 0, which is hardcoded.
   - `ClearAttackHold()`.
-  - `ShouldSuppressWalkForAttackHold(...)` is a pure function.
-  - `AttackHoldMs = 600` and `AttackHoldCells = 2`. Inside the hold, a walk report within 2 cells is not sent. A walk further away clears the hold and is sent right away; it bypasses the 150 ms throttle.
+  - `ShouldSuppressWalkForAttack(stop, cellsToTarget, radius)` is a pure function.
+  - **Changed after a live test:** the first version was a 600 ms timed hold around the last sent cell, and it let RO3 position reports cancel the attack depending on where the mob stood (rAthena `unit_walktoxy` flag 4 → `unit_stop_attack`). It is now tied to the target, with no timer. While a continuous attack runs (`_attackTarget`), no stop is forwarded, and no walk within `max(AttackChaseCells = 4, starting distance + 1)` cells of the target either. A walk further away ends the attack and is sent at once. A target that died or vanished, an interrupt, death, `Respawn` or `0x0091` all release it.
   - All hold windows (portal and attack) and the walk throttle now use the `TimeProvider` of `RathenaLink.Clock`, so `FakeTimeProvider` controls them in tests.
 - **`RathenaLink.cs`:** optional `TimeProvider? clock` parameter, exposed as `internal Clock`. DI injects the host's clock.
 

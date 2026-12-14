@@ -85,3 +85,11 @@ Fazer o ataque normal do jogador nos monstros espelhados do rAthena (ex.: Poring
   - `dotnet format`: limpo.
   - Ainda não foi testado ao vivo no jogo.
 - **Para o Gemini (`02-03`):** os contratos de teste estão em "Notes for 02-03" no `02-02-SUMMARY.md`.
+
+### Correção após teste ao vivo
+
+O personagem às vezes ia até o monstro e não atacava. A trava de 600 ms deixava passar posições do RO3 que viravam `0x035F`, e em `unit.cpp` o `unit_walktoxy` com flag 4 chama `unit_stop_attack`, cancelando o ataque.
+
+A trava agora é ligada ao alvo, sem tempo:
+- Durante o ataque contínuo, "parei" nunca vai ao rAthena, nem andar a até 4 células do monstro.
+- Só andar para longe cancela o ataque.

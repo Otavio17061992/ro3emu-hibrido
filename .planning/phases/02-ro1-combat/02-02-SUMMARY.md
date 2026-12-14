@@ -109,7 +109,7 @@ New interface with `OwnsCombat`, `OnLock`, `TryCastAsync`, `TryInterruptAsync`, 
   - 0x0977 → one 31048 with properties 101 and 2000.
   - 0x0080 type 1 on a mob → 31048 Hp 0 + 31049 Dead, then a 31037 leave after 1.5–2.5 s (advance the `FakeTimeProvider`).
 - **31102:** gets an immediate `CastSkillRsp{Result 0}`, and the fake receives `0x0437` with target at offset 2 and byte 7 at offset 6. Repeating on the same target within 500 ms does not resend.
-- **Attack hold:** `RathenaPlayer.AttackHoldMs` 600 and `AttackHoldCells` 2. Under `FakeTimeProvider` it only expires when the clock advances.
+- **Attack hold:** after `Attack`, `Ro3Walked` with `stop` or within `AttackChaseCells` (4) of the target sends no `0x035F`. A walk further away sends `0x035F` and ends the hold. The hold is also released when the target vanishes. There is no timer.
 - **Respawn:**
   - 31013 while dead → the fake receives `0x00B2` with byte 0.
   - The fake then answers 0x00B0 SP_HP > 0 + 0x0091 in the same burst → 30112 `BDead = false` after 30005 on the destination.

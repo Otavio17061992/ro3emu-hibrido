@@ -30,8 +30,8 @@ public sealed partial class RathenaPlayer : IDisposable
     private long _arrival;
     private volatile bool _portalArmed;
     private readonly TimeProvider _clock;
-    private long _attackFrom = PackCell(-1, -1);
-    private long _attackHoldUntilMs;
+    private long _attackTarget; // AID of the continuous attack, 0 none
+    private int _attackRadius;
 
     /// <summary>
     /// Cells the RO3 player must get away from where it arrived (login or warp) before a touch of its client's portal walks
@@ -52,13 +52,13 @@ public sealed partial class RathenaPlayer : IDisposable
     private const int PortalHoldCells = 2;
 
     /// <summary>
-    /// How long after an attack request (CZ_REQUEST_ACT2 0x0437), and within how many cells of where it was sent, the RO3
-    /// player's position reports are not forwarded: the RO3 client stops its own walk (WalkReq BStop) right after a cast,
-    /// and a CZ_REQUEST_MOVE2 would make rAthena drop the attack (unit_walktoxy stops unit_attack). A walk further away
-    /// clears the hold and is sent at once, which is how RO1 cancels a continuous attack. (inferred)
+    /// While a continuous attack (CZ_REQUEST_ACT2 0x0437) runs, rAthena walks to the target and chases it itself, and any
+    /// CZ_REQUEST_MOVE2 would end it (unit.cpp unit_walktoxy flag 4: unit_stop_attack). So the RO3 player's stops are
+    /// never forwarded then, nor walks that stay within this many cells of the target (or of the distance the attack
+    /// began at, if larger): the RO3 client approaches, stops and chases on its own. Only a walk away from the target is
+    /// sent, which ends the attack as in RO1. (inferred)
     /// </summary>
-    internal const long AttackHoldMs = 600;
-    internal const int AttackHoldCells = 2;
+    internal const int AttackChaseCells = 4;
 
     public RathenaChar Character { get => _character; private set => _character = value; }
     public bool Alive => _alive;
@@ -108,11 +108,15 @@ public sealed partial class RathenaPlayer : IDisposable
         long now = NowMs;
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
-        if (now < Interlocked.Read(ref _attackHoldUntilMs))
+        uint target = (uint)Interlocked.Read(ref _attackTarget);
+        if (target != 0)
         {
-            if (Cells(cell, Interlocked.Read(ref _attackFrom)) <= AttackHoldCells) return;
-            Interlocked.Exchange(ref _attackHoldUntilMs, 0);
-            stop = true; // a deliberate walk away: send it now so rAthena ends the continuous attack
+            if (Units.TryGetValue(target, out var t) && !t.Dead)
+            {
+                if (ShouldSuppressWalkForAttack(stop, Cells(cell, PackCell(t.X, t.Y)), Volatile.Read(ref _attackRadius))) return;
+                stop = true; // a deliberate walk away: send it now so rAthena ends the continuous attack
+            }
+            ClearAttackHold();
         }
         if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
         Interlocked.Exchange(ref _lastWalk, cell);
@@ -155,22 +159,25 @@ public sealed partial class RathenaPlayer : IDisposable
     private static int Cells(long a, long b) =>
         Math.Max(Math.Abs((int)(a >> 32) - (int)(b >> 32)), Math.Abs((int)(uint)a - (int)(uint)b));
 
-    /// <summary>Whether a position report of the RO3 player at (x, y) falls inside the attack hold armed at (fromX, fromY).</summary>
-    internal static bool ShouldSuppressWalkForAttackHold(int x, int y, int fromX, int fromY, long nowMs, long holdUntilMs) =>
-        nowMs < holdUntilMs && Math.Max(Math.Abs(x - fromX), Math.Abs(y - fromY)) <= AttackHoldCells;
+    /// <summary>Whether a position report of the RO3 player, <paramref name="cellsToTarget"/> from the attacked unit, stays
+    /// with rAthena's attack (not forwarded): any stop, or a walk within <paramref name="radius"/> cells.</summary>
+    internal static bool ShouldSuppressWalkForAttack(bool stop, int cellsToTarget, int radius) => stop || cellsToTarget <= radius;
 
     /// <summary>
     /// Attacks a unit: CZ_REQUEST_ACT2 0x0437 (7 bytes: targetID at 2, action at 6; clif_packetdb.hpp / clif_shuffle.hpp
     /// for PACKETVER > 20180307), action DMG_REPEAT 7 for a continuous attack or DMG_NORMAL 0 for one hit. rAthena walks
-    /// into range itself (unit_attack). Arms <see cref="AttackHoldMs"/> around the current cell.
+    /// into range itself (unit_attack). A continuous attack holds back the RO3 player's position reports
+    /// (<see cref="AttackChaseCells"/>) until it walks away, dies, warps or interrupts.
     /// </summary>
     public void Attack(uint targetAid, bool continuous = true)
     {
         if (!Alive) return;
-        long at = Interlocked.Read(ref _lastWalk);
-        if ((int)(at >> 32) < 0) at = PackCell(Character.X, Character.Y);
-        Interlocked.Exchange(ref _attackFrom, at);
-        Interlocked.Exchange(ref _attackHoldUntilMs, NowMs + AttackHoldMs);
+        if (continuous)
+        {
+            int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y)) : 0;
+            Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
+            Interlocked.Exchange(ref _attackTarget, targetAid);
+        }
         var p = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
         Pkt.W32(p, 2, targetAid);
         p[6] = continuous ? RathenaEvents.ActAttackRepeat : RathenaEvents.ActAttackOnce;
@@ -186,12 +193,12 @@ public sealed partial class RathenaPlayer : IDisposable
         if (!Alive) return;
         var p = Pkt.Make(3, 0x00B2); // CZ_RESTART
         p[2] = 0;
-        Interlocked.Exchange(ref _attackHoldUntilMs, 0);
+        ClearAttackHold();
         Send(p);
     }
 
-    /// <summary>Ends the attack hold at once (interrupt, death).</summary>
-    public void ClearAttackHold() => Interlocked.Exchange(ref _attackHoldUntilMs, 0);
+    /// <summary>Stops holding back position reports for the attack (interrupt, death, walk away, target gone).</summary>
+    public void ClearAttackHold() => Interlocked.Exchange(ref _attackTarget, 0);
 
     /// <summary>Asks rAthena for a unit's name (CZ_REQNAME2 0x0368); the answer comes as a <see cref="UnitNameUpdatedEvent"/>.</summary>
     public void RequestName(uint aid)
@@ -530,7 +537,7 @@ public sealed partial class RathenaPlayer : IDisposable
         Send(Pkt.Make(2, 0x007D)); // CZ_NOTIFY_ACTORINIT (LoadEndAck): rAthena then sends the new map's units
         Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
         Interlocked.Exchange(ref _arrival, PackCell(x, y));
-        Interlocked.Exchange(ref _attackHoldUntilMs, 0);
+        ClearAttackHold();
         _portalArmed = false;
         LogWarped(_log, Character.Name, map, x, y);
         Enqueue(new PlayerWarpedEvent(Character));
