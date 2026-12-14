@@ -75,7 +75,7 @@ Fazer o ataque normal do jogador nos monstros espelhados do rAthena (ex.: Poring
   - `0x0148` só vem quando o teleporte falha. `0x00B3` é da seleção de personagem, não do renascer.
   - `0x0977` só é enviado com `monster_hp_bars_info` ligado.
 - **O que mudou em relação ao plano:**
-  - O `CombatService` já estava em 2.497 linhas, não 2.490. A interceptação do `31013` foi para `WorldMessages.ReliveAsync`, e a classe fechou em 2.500 de 2.500 (teste verde).
+  - O `CombatService` já estava em 2.499 linhas, não 2.490. A interceptação do `31013` foi para `WorldMessages.ReliveAsync`, e a classe fechou em 2.500 de 2.500 (teste verde).
   - Os vitais são aplicados na hora dentro do `Drain`, que devolve um `HybridLifeChange`. A publicação (`HybridCombat.PublishAsync`) é postada depois do batch e antes do warp.
   - Ao renascer, a publicação é imediata quando o mapa não está carregando, e `PendingReviveClear` reenvia `30112 BDead=false` no `Scene.Loaded`. Assim o renascer no mesmo mapa, que não tem carregamento, também funciona.
 - **Verificação:**
