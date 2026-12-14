@@ -130,6 +130,7 @@ public sealed partial class RathenaPlayer : IDisposable
         long now = NowMs;
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
+        if (PickupHolds(now)) return;
         uint target = (uint)Interlocked.Read(ref _attackTarget);
         if (target == 0 && now < Interlocked.Read(ref _approachUntilMs)) target = (uint)Interlocked.Read(ref _approachTarget);
         if (target != 0)
@@ -270,7 +271,7 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private sealed record LoginTicket(uint LoginId1, uint Aid, uint LoginId2, byte Sex, int CharPort);
 
-    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level, int JobLevel);
+    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level, int JobLevel, int Money);
 
     private sealed record CharTicket(CharEntry Chosen, uint Cid, string Map, int MapPort);
 
@@ -343,9 +344,10 @@ public sealed partial class RathenaPlayer : IDisposable
                 case 0x099D or 0x0B72:
                     if (d.Length <= 4) { listDone = true; break; }
                     for (int o = 4; o + 155 <= d.Length; o += 155) // CHARACTER_INFO, PACKETVER 20200401
-                        // joblevel: int32 at o + 24 (packets.hpp CHARACTER_INFO: GID, int64 exp, money, int64 jobexp, joblevel)
+                        // money: int32 at o + 12, joblevel: int32 at o + 24 (packets.hpp CHARACTER_INFO: GID, int64 exp, money,
+                        // int64 jobexp, joblevel)
                         chars.Add(new CharEntry(Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72),
-                            Math.Max(1, Pkt.I32(d, o + 24))));
+                            Math.Max(1, Pkt.I32(d, o + 24)), Pkt.I32(d, o + 12)));
                     break;
                 case 0x08B9: // HC_SECOND_PASSWD_LOGIN: seed, AID, state
                     uint seed = Pkt.U32(d, 2);
@@ -372,7 +374,7 @@ public sealed partial class RathenaPlayer : IDisposable
             LogCharRefused(log, name, made?.Id ?? 0);
             return null;
         }
-        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1, 1);
+        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1, 1, 0);
     }
 
     /// <summary>CH_SELECT_CHAR 0x0066, then HC_NOTIFY_ZONESVR 0x0AC5: char id, map name, map server port.</summary>
@@ -416,7 +418,8 @@ public sealed partial class RathenaPlayer : IDisposable
                 var (x, y, _) = Pkt.PosDir(d, 6);
                 await map.SendAsync(Pkt.Make(2, 0x007D));
                 var c = chosen.Chosen;
-                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y, c.JobLevel), log, clock);
+                var rc = new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y, c.JobLevel, c.Money);
+                var player = new RathenaPlayer(map, rc, log, clock);
                 player.Start();
                 LogEntered(log, c.Name, c.Job, c.Level, chosen.Map, x, y);
                 return player;
@@ -579,8 +582,18 @@ public sealed partial class RathenaPlayer : IDisposable
             0x008E or 0x02C1 => TryParseChatReplyPacket(d),
             _ => null,
         };
+        if (ev is null)
+        {
+            HandleInventoryPacket(id, d);
+            return;
+        }
         if (ev is StatParamChangedEvent stat)
         {
+            if (RathenaEvents.IsTrackedInventoryParam(stat.VarId))
+            {
+                InventoryParamChanged(stat.VarId, (int)Math.Clamp(stat.Value, int.MinValue, int.MaxValue));
+                return;
+            }
             if (!RathenaEvents.IsTrackedProgressionParam(stat.VarId)) return;
             int level = (int)Math.Clamp(stat.Value, 1, int.MaxValue);
             if (stat.VarId == RathenaEvents.SpBaseLevel) Character = Character with { Level = level };

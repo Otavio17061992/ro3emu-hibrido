@@ -6,7 +6,8 @@ using Microsoft.Extensions.Options;
 namespace Ro3Emu.Server.Rathena;
 
 /// <summary>A character as rAthena has it, and where it stands.</summary>
-public sealed record RathenaChar(uint AccountId, uint CharId, string Name, int Job, int Level, string Map, int X, int Y, int JobLevel = 1);
+public sealed record RathenaChar(uint AccountId, uint CharId, string Name, int Job, int Level, string Map, int X, int Y, int JobLevel = 1,
+    int Money = 0);
 
 /// <summary>
 /// Hybrid mode: rAthena (RO1 pre-renewal) is the authority for accounts, characters and positions; the RO3 client only

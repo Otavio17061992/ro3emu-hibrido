@@ -88,6 +88,24 @@ public static class RathenaEvents
     public const ushort SpMdef1 = 47, SpMdef2 = 48, SpHit = 49, SpFlee1 = 50, SpFlee2 = 51, SpCritical = 52, SpAspd = 53;
     public const ushort SpJobLevel = 55;
 
+    /// <summary>SP_ZENY 20 of map.hpp enum _sp, sent as ZC_LONGPAR_CHANGE 0x00B1 (clif_updatestatus).</summary>
+    public const ushort SpZeny = 20;
+
+    /// <summary>clif.cpp enum e_inventory_type: INVTYPE_INVENTORY 0 (CART 1, STORAGE 2 and GUILD_STORAGE 3 reuse the same
+    /// 0x0B08..0x0B0B packets).</summary>
+    public const byte InvTypeInventory = 0;
+
+    /// <summary>common/mmo.hpp enum item_types: IT_HEALING 0, IT_USABLE 2, IT_ETC 3, IT_ARMOR 4, IT_WEAPON 5, IT_CARD 6,
+    /// IT_PETEGG 7, IT_PETARMOR 8, IT_AMMO 10, IT_DELAYCONSUME 11, IT_SHADOWGEAR 12, IT_CASH 18.</summary>
+    public const byte ItHealing = 0, ItUsable = 2, ItEtc = 3, ItArmor = 4, ItWeapon = 5, ItCard = 6, ItPetEgg = 7, ItPetArmor = 8;
+    public const byte ItAmmo = 10, ItDelayConsume = 11, ItShadowGear = 12, ItCash = 18;
+
+    /// <summary>clif.cpp clif_parse_TakeItem answers a refused pickup with clif_additem(sd, 0, 0, 6): result 6, index 0.</summary>
+    public const byte PickupFailed = 6;
+
+    /// <summary>Whether a 0x00B0/0x00B1 status id belongs to the bag: zeny, weight and weight limit.</summary>
+    public static bool IsTrackedInventoryParam(ushort varId) => varId is SpZeny or SpWeight or SpMaxWeight;
+
     /// <summary>ZC_NOTIFY_EFFECT 0x019B effect ids (clif.hpp e_notify_effect NOTIFYEFFECT_BASE_LEVEL_UP 0,
     /// NOTIFYEFFECT_JOB_LEVEL_UP 1; pc.cpp pc_checkbaselevelup / pc_checkjoblevelup).</summary>
     public const uint EffectBaseLevelUp = 0, EffectJobLevelUp = 1;
@@ -162,3 +180,61 @@ public sealed record UnitEffectEvent(uint Aid, uint EffectId) : RathenaEvent;
 /// an @command, and the echo of the player's own chat) or ZC_NPC_CHAT 0x02C1 (clif_messagecolor).
 /// </summary>
 public sealed record ChatReplyEvent(string Text) : RathenaEvent;
+
+/// <summary>
+/// packet_dropflooritem 0x0ADD, 24 bytes (clif.cpp clif_dropflooritem): ITAID 2, ITID 6, type 10, IsIdentified 12, xPos 13,
+/// yPos 15, subX 17, subY 18, count 19, showdropeffect 21, dropeffectmode 22. Cells are RO1 cells of <paramref name="Map"/>.
+/// </summary>
+public sealed record FloorItemEnteredEvent(string Map, uint ItemAid, uint ItemId, ushort ViewType, bool Identified, short X, short Y,
+    byte SubX, byte SubY, short Count) : RathenaEvent;
+
+/// <summary>ZC_ITEM_DISAPPEAR 0x00A1, 6 bytes: ITAID (picked up by anyone, expired, or out of sight).</summary>
+public sealed record FloorItemVanishedEvent(uint ItemAid) : RathenaEvent;
+
+/// <summary>ZC_INVENTORY_START 0x0B08: a list of <see cref="InvType"/> follows (clif.cpp clif_inventoryStart).</summary>
+public sealed record InventoryStartEvent(byte InvType) : RathenaEvent;
+
+/// <summary>
+/// NORMALITEM_INFO, 34 bytes: index 0 (client index, inventory slot + 2: clif.cpp client_index), ITID 2, type 6, count 7,
+/// WearState 9 (ammo), slot 13 (4 cards), HireExpireDate 29, Flag 33 (bit 0 identified).
+/// </summary>
+public sealed record RathenaNormalItem(ushort Index, uint ItemId, byte ItemType, short Count, uint WearState, bool Identified);
+
+/// <summary>
+/// EQUIPITEM_INFO, 67 bytes: index 0, ITID 2, type 6, location 7, WearState 11 (0 = in the bag), RefiningLevel 15, slot 16,
+/// HireExpireDate 32, bindOnEquipType 36, wItemSpriteNumber 38, option_count 40, option_data 41, Flag 66 (bit 0
+/// identified, bit 1 damaged).
+/// </summary>
+public sealed record RathenaEquipItem(ushort Index, uint ItemId, byte ItemType, uint Location, uint WearState, byte Refine, bool Identified,
+    bool Damaged);
+
+/// <summary>packet_itemlist_normal 0x0B09: len 2, invType 4, then NORMALITEM_INFO entries from 5.</summary>
+public sealed record InventoryNormalListEvent(byte InvType, IReadOnlyList<RathenaNormalItem> Items) : RathenaEvent;
+
+/// <summary>packet_itemlist_equip 0x0B0A: len 2, invType 4, then EQUIPITEM_INFO entries from 5.</summary>
+public sealed record InventoryEquipListEvent(byte InvType, IReadOnlyList<RathenaEquipItem> Items) : RathenaEvent;
+
+/// <summary>ZC_INVENTORY_END 0x0B0B, 4 bytes: invType 2, flag 3. The list of that type is complete.</summary>
+public sealed record InventoryEndEvent(byte InvType, byte Flag) : RathenaEvent;
+
+/// <summary>
+/// ZC_ITEM_PICKUP_ACK 0x0A37, 69 bytes (clif.cpp clif_additem): Index 2, count 4 (the amount added, not the stack:
+/// pc.cpp pc_additem passes its <c>amount</c>), nameid 6, IsIdentified 10, IsDamaged 11, refiningLevel 12, slot 13,
+/// location 29, type 33, result 34 (0 ok; <see cref="RathenaEvents.PickupFailed"/> for a refused pickup).
+/// </summary>
+public sealed record InventoryItemAddedEvent(ushort Index, ushort Count, uint ItemId, byte ItemType, uint Location, byte Refine, byte Result,
+    bool Identified, bool Damaged) : RathenaEvent;
+
+/// <summary>ZC_DELETE_ITEM_FROM_BODY 0x07FA (deleteType 2, index 4, count 6) or ZC_ITEM_THROW_ACK 0x00AF (index 2, count 4,
+/// DeleteType -1): <see cref="Count"/> left the stack at <see cref="Index"/>.</summary>
+public sealed record InventoryItemRemovedEvent(ushort Index, short Count, short DeleteType) : RathenaEvent;
+
+/// <summary>
+/// ZC_USE_ITEM_ACK 0x01C8, 15 bytes (clif.cpp clif_useitemack): index 2, itemId 4, AID 8, amount 12 (the stack left:
+/// pc.cpp pc_useitem passes amount - 1), result 14 (1 ok). A success goes to the whole area, so <see cref="Aid"/> may be
+/// another player's.
+/// </summary>
+public sealed record ItemUsedAckEvent(ushort Index, uint ItemId, uint Aid, short RemainingCount, bool Ok) : RathenaEvent;
+
+/// <summary>Zeny (0x00B1 SP_ZENY), weight or weight limit (0x00B0 SP_WEIGHT / SP_MAXWEIGHT, in tenths).</summary>
+public sealed record InventoryParamChangedEvent(ushort VarId, int Value) : RathenaEvent;

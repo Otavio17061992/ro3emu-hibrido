@@ -81,6 +81,19 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x0ACB => 12, // ZC_LONGLONGPAR_CHANGE: varID, amount (int64; EXP since PACKETVER 20170830)
         0x019B => 10, // ZC_NOTIFY_EFFECT: aid, effectId
         0x02C1 => -1, // ZC_NPC_CHAT: len, accountID, color, message (clif_messagecolor, colored atcommand answers)
+        // Phase 4, items (packets_struct.hpp, PACKETVER 20200401)
+        0x0ADD => 24, // packet_dropflooritem: ITAID, ITID, type, identified, x, y, subX, subY, count, effect
+        0x00A1 => 6,  // ZC_ITEM_DISAPPEAR: ITAID
+        0x0B08 => -1, // ZC_INVENTORY_START: len, invType, name
+        0x0B09 => -1, // packet_itemlist_normal: len, invType, NORMALITEM_INFO[34]
+        0x0B0A => -1, // packet_itemlist_equip: len, invType, EQUIPITEM_INFO[67]
+        0x0B0B => 4,  // ZC_INVENTORY_END: invType, flag
+        0x0A37 => 69, // ZC_ITEM_PICKUP_ACK (clif_additem)
+        0x07FA => 8,  // ZC_DELETE_ITEM_FROM_BODY: deleteType, index, count
+        0x00AF => 6,  // ZC_ITEM_THROW_ACK: index, count
+        0x01C8 => 15, // ZC_USE_ITEM_ACK: index, itemId (uint32 since 20181121), AID, amount, result; packetdb still says 13
+        0x0999 => 11, // ZC_REQ_WEAR_EQUIP_ACK: index, wearLocation (uint32), wItemSpriteNumber, result
+        0x099A => 9,  // ZC_REQ_TAKEOFF_EQUIP_ACK: index, wearLocation (uint32), flag
         _ => 0,
     };
 }
