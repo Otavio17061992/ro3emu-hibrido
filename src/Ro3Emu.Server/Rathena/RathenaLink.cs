@@ -31,9 +31,13 @@ public sealed partial class RathenaLink : IDisposable
 
     private sealed record MapCalibration(long SceneEntry, int OffsetX, int OffsetZ, bool Ok);
 
-    public RathenaLink(IConfiguration configuration, IOptions<ServerOptions> options, ILogger<RathenaLink> log)
+    /// <summary>The host's clock: every player's hold windows (portal, attack) read it, so tests drive them with a fake one.</summary>
+    internal TimeProvider Clock { get; }
+
+    public RathenaLink(IConfiguration configuration, IOptions<ServerOptions> options, ILogger<RathenaLink> log, TimeProvider? clock = null)
     {
         _log = log;
+        Clock = clock ?? TimeProvider.System;
         var section = configuration.GetSection("Rathena");
         Host = section["Host"] ?? "127.0.0.1";
         LoginPort = int.TryParse(section["LoginPort"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var port) ? port : 6900;

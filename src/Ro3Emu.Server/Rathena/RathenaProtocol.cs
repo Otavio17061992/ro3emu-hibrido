@@ -66,6 +66,14 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x007F => 6,  // ZC_NOTIFY_TIME
         0x008E => -1, // ZC_NOTIFY_PLAYERCHAT
         0x009A => -1, // ZC_BROADCAST
+        0x08C8 => 34, // ZC_NOTIFY_ACT (packets.hpp PACKET_ZC_NOTIFY_ACT, PACKETVER >= 20131223)
+        0x0977 => 14, // ZC_HP_INFO: id, hp, maxHp (clif_monster_hp_bar)
+        0x00B0 => 8,  // ZC_PAR_CHANGE: varID, count
+        0x00B1 => 8,  // ZC_LONGPAR_CHANGE: varID, amount
+        0x00B3 => 3,  // ZC_RESTART_ACK: type
+        0x0139 => 16, // ZC_ATTACK_FAILURE_FOR_DISTANCE: targetAID, target x/y, x/y, currentAttRange
+        0x013A => 4,  // ZC_ATTACK_RANGE: currentAttRange
+        0x0148 => 8,  // ZC_RESURRECTION: gid, type
         _ => 0,
     };
 }

@@ -29,6 +29,9 @@ public sealed partial class RathenaPlayer : IDisposable
     private long _portalHoldUntilMs;
     private long _arrival;
     private volatile bool _portalArmed;
+    private readonly TimeProvider _clock;
+    private long _attackFrom = PackCell(-1, -1);
+    private long _attackHoldUntilMs;
 
     /// <summary>
     /// Cells the RO3 player must get away from where it arrived (login or warp) before a touch of its client's portal walks
@@ -48,15 +51,25 @@ public sealed partial class RathenaPlayer : IDisposable
     private const long PortalHoldMs = 2000;
     private const int PortalHoldCells = 2;
 
+    /// <summary>
+    /// How long after an attack request (CZ_REQUEST_ACT2 0x0437), and within how many cells of where it was sent, the RO3
+    /// player's position reports are not forwarded: the RO3 client stops its own walk (WalkReq BStop) right after a cast,
+    /// and a CZ_REQUEST_MOVE2 would make rAthena drop the attack (unit_walktoxy stops unit_attack). A walk further away
+    /// clears the hold and is sent at once, which is how RO1 cancels a continuous attack. (inferred)
+    /// </summary>
+    internal const long AttackHoldMs = 600;
+    internal const int AttackHoldCells = 2;
+
     public RathenaChar Character { get => _character; private set => _character = value; }
     public bool Alive => _alive;
     public ConcurrentDictionary<uint, RathenaUnit> Units { get; } = new();
 
-    private RathenaPlayer(RoConnection map, RathenaChar character, ILogger log)
+    private RathenaPlayer(RoConnection map, RathenaChar character, ILogger log, TimeProvider clock)
     {
         _map = map;
         _character = character;
         _log = log;
+        _clock = clock;
         _arrival = PackCell(character.X, character.Y);
     }
 
@@ -82,6 +95,8 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private static long PackCell(int x, int y) => ((long)x << 32) | (uint)y;
 
+    private long NowMs => _clock.GetUtcNow().ToUnixTimeMilliseconds();
+
     /// <summary>
     /// The RO3 player stands on this cell: ask rAthena to walk there. At most every 150 ms while walking (the RO3 client
     /// reports every 100 ms), always on a stop; rAthena paths the gap itself. Never blocks the caller.
@@ -90,9 +105,15 @@ public sealed partial class RathenaPlayer : IDisposable
     {
         long cell = PackCell(x, y);
         if (!Alive || Interlocked.Read(ref _lastWalk) == cell) return;
-        long now = Environment.TickCount64;
+        long now = NowMs;
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
+        if (now < Interlocked.Read(ref _attackHoldUntilMs))
+        {
+            if (Cells(cell, Interlocked.Read(ref _attackFrom)) <= AttackHoldCells) return;
+            Interlocked.Exchange(ref _attackHoldUntilMs, 0);
+            stop = true; // a deliberate walk away: send it now so rAthena ends the continuous attack
+        }
         if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
         Interlocked.Exchange(ref _lastWalk, cell);
         Interlocked.Exchange(ref _lastWalkMs, now);
@@ -122,7 +143,7 @@ public sealed partial class RathenaPlayer : IDisposable
         }
         if (best is null) return false;
         Interlocked.Exchange(ref _portalFrom, from);
-        Interlocked.Exchange(ref _portalHoldUntilMs, Environment.TickCount64 + PortalHoldMs);
+        Interlocked.Exchange(ref _portalHoldUntilMs, NowMs + PortalHoldMs);
         Interlocked.Exchange(ref _lastWalk, PackCell(best.X, best.Y));
         var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
         Pkt.WritePos(mv, 2, best.X, best.Y, 0);
@@ -133,6 +154,44 @@ public sealed partial class RathenaPlayer : IDisposable
     /// <summary>Chebyshev distance in cells between two packed cells (rAthena's square ranges).</summary>
     private static int Cells(long a, long b) =>
         Math.Max(Math.Abs((int)(a >> 32) - (int)(b >> 32)), Math.Abs((int)(uint)a - (int)(uint)b));
+
+    /// <summary>Whether a position report of the RO3 player at (x, y) falls inside the attack hold armed at (fromX, fromY).</summary>
+    internal static bool ShouldSuppressWalkForAttackHold(int x, int y, int fromX, int fromY, long nowMs, long holdUntilMs) =>
+        nowMs < holdUntilMs && Math.Max(Math.Abs(x - fromX), Math.Abs(y - fromY)) <= AttackHoldCells;
+
+    /// <summary>
+    /// Attacks a unit: CZ_REQUEST_ACT2 0x0437 (7 bytes: targetID at 2, action at 6; clif_packetdb.hpp / clif_shuffle.hpp
+    /// for PACKETVER > 20180307), action DMG_REPEAT 7 for a continuous attack or DMG_NORMAL 0 for one hit. rAthena walks
+    /// into range itself (unit_attack). Arms <see cref="AttackHoldMs"/> around the current cell.
+    /// </summary>
+    public void Attack(uint targetAid, bool continuous = true)
+    {
+        if (!Alive) return;
+        long at = Interlocked.Read(ref _lastWalk);
+        if ((int)(at >> 32) < 0) at = PackCell(Character.X, Character.Y);
+        Interlocked.Exchange(ref _attackFrom, at);
+        Interlocked.Exchange(ref _attackHoldUntilMs, NowMs + AttackHoldMs);
+        var p = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
+        Pkt.W32(p, 2, targetAid);
+        p[6] = continuous ? RathenaEvents.ActAttackRepeat : RathenaEvents.ActAttackOnce;
+        Send(p);
+    }
+
+    /// <summary>
+    /// Respawns a dead character at its save point: CZ_RESTART 0x00B2 type 0 (clif_parse_Restart -> pc_respawn, which heals
+    /// (0x00B0 SP_HP) and warps (0x0091)). Type 1, back to character select, is never sent.
+    /// </summary>
+    public void Respawn()
+    {
+        if (!Alive) return;
+        var p = Pkt.Make(3, 0x00B2); // CZ_RESTART
+        p[2] = 0;
+        Interlocked.Exchange(ref _attackHoldUntilMs, 0);
+        Send(p);
+    }
+
+    /// <summary>Ends the attack hold at once (interrupt, death).</summary>
+    public void ClearAttackHold() => Interlocked.Exchange(ref _attackHoldUntilMs, 0);
 
     /// <summary>Asks rAthena for a unit's name (CZ_REQNAME2 0x0368); the answer comes as a <see cref="UnitNameUpdatedEvent"/>.</summary>
     public void RequestName(uint aid)
@@ -161,7 +220,7 @@ public sealed partial class RathenaPlayer : IDisposable
         if (await LoginServerAsync(link.Host, link.LoginPort, table, user, pass, log) is not { } ticket) return null;
         // a home server answers its LAN address for the char server; the bridge runs next to it
         if (await CharServerAsync(link.Host, table, ticket, link.Pin, user, preferredName, log) is not { } chosen) return null;
-        return await MapServerAsync(link.Host, table, ticket, chosen, log);
+        return await MapServerAsync(link.Host, table, ticket, chosen, log, link.Clock);
     }
 
     private static async Task<LoginTicket?> LoginServerAsync(string host, int port, RoPacketTable table, string user, string pass, ILogger log)
@@ -276,7 +335,8 @@ public sealed partial class RathenaPlayer : IDisposable
     }
 
     /// <summary>CZ_ENTER2 0x0436, then ZC_ACCEPT_ENTER2/3 (0x02EB / 0x0A18) with the spawn cell; LoadEndAck 0x007D starts the world.</summary>
-    private static async Task<RathenaPlayer?> MapServerAsync(string host, RoPacketTable table, LoginTicket ticket, CharTicket chosen, ILogger log)
+    private static async Task<RathenaPlayer?> MapServerAsync(string host, RoPacketTable table, LoginTicket ticket, CharTicket chosen, ILogger log,
+        TimeProvider clock)
     {
         var map = await RoConnection.ConnectAsync(host, chosen.MapPort, table);
         try
@@ -294,7 +354,7 @@ public sealed partial class RathenaPlayer : IDisposable
                 var (x, y, _) = Pkt.PosDir(d, 6);
                 await map.SendAsync(Pkt.Make(2, 0x007D));
                 var c = chosen.Chosen;
-                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y), log);
+                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y), log, clock);
                 player.Start();
                 LogEntered(log, c.Name, c.Job, c.Level, chosen.Map, x, y);
                 return player;
@@ -403,8 +463,51 @@ public sealed partial class RathenaPlayer : IDisposable
             case 0x0095 or 0x0195 or 0x0A30 or 0x0ADF:
                 NameAnswer(id, d);
                 break;
+            default:
+                HandleCombatPacket(id, d);
+                break;
         }
     }
+
+    /// <summary>The combat packets of the map server (Phase 2): damage, mob HP, own vitals, resurrection, range failures.</summary>
+    private void HandleCombatPacket(ushort id, byte[] d)
+    {
+        switch (id)
+        {
+            case 0x08C8 when TryParseActionPacket(d) is { } act: // ZC_NOTIFY_ACT
+                Enqueue(act);
+                break;
+            case 0x0977 when TryParseMonsterHpPacket(d) is { } hp: // ZC_HP_INFO
+                if (Units.TryGetValue(hp.Aid, out var u)) Units[hp.Aid] = u with { Hp = hp.Hp, MaxHp = hp.MaxHp };
+                Enqueue(hp);
+                break;
+            case 0x00B0 when TryParseParChangePacket(d) is { VarId: RathenaEvents.SpHp or RathenaEvents.SpMaxHp or RathenaEvents.SpSp or RathenaEvents.SpMaxSp } par:
+                Enqueue(par); // ZC_PAR_CHANGE of a tracked vital; other stats are not mirrored yet
+                break;
+            case 0x0148 when d.Length >= 8: // ZC_RESURRECTION
+                Enqueue(new UnitResurrectedEvent(Pkt.U32(d, 2), Pkt.I16(d, 6)));
+                break;
+            case 0x0139 when d.Length >= 16: // ZC_ATTACK_FAILURE_FOR_DISTANCE
+                Enqueue(new AttackFailedDistanceEvent(Pkt.U32(d, 2), Pkt.I16(d, 6), Pkt.I16(d, 8), Pkt.I16(d, 10), Pkt.I16(d, 12), Pkt.I16(d, 14)));
+                break;
+        }
+    }
+
+    /// <summary>ZC_NOTIFY_ACT 0x08C8 (see <see cref="ActionPerformedEvent"/>), or null when short or another packet.</summary>
+    internal static ActionPerformedEvent? TryParseActionPacket(byte[] d)
+    {
+        if (d.Length < 34 || Pkt.U16(d, 0) != 0x08C8) return null;
+        return new ActionPerformedEvent(Pkt.U32(d, 2), Pkt.U32(d, 6), Pkt.U32(d, 10), Pkt.I32(d, 14), Pkt.I32(d, 18), Pkt.I32(d, 22),
+            d[26] != 0, Pkt.I16(d, 27), d[29], Pkt.I32(d, 30));
+    }
+
+    /// <summary>ZC_HP_INFO 0x0977: id 2, hp 6, maxHp 10; null when short or another packet.</summary>
+    internal static MonsterHpUpdatedEvent? TryParseMonsterHpPacket(byte[] d) =>
+        d.Length < 14 || Pkt.U16(d, 0) != 0x0977 ? null : new MonsterHpUpdatedEvent(Pkt.U32(d, 2), Pkt.I32(d, 6), Pkt.I32(d, 10));
+
+    /// <summary>ZC_PAR_CHANGE 0x00B0: varID 2, count 4; null when short or another packet.</summary>
+    internal static PlayerVitalsChangedEvent? TryParseParChangePacket(byte[] d) =>
+        d.Length < 8 || Pkt.U16(d, 0) != 0x00B0 ? null : new PlayerVitalsChangedEvent(Pkt.U16(d, 2), Pkt.I32(d, 4));
 
     private void StopMove(uint aid, int x, int y)
     {
@@ -427,6 +530,7 @@ public sealed partial class RathenaPlayer : IDisposable
         Send(Pkt.Make(2, 0x007D)); // CZ_NOTIFY_ACTORINIT (LoadEndAck): rAthena then sends the new map's units
         Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
         Interlocked.Exchange(ref _arrival, PackCell(x, y));
+        Interlocked.Exchange(ref _attackHoldUntilMs, 0);
         _portalArmed = false;
         LogWarped(_log, Character.Name, map, x, y);
         Enqueue(new PlayerWarpedEvent(Character));
