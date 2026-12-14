@@ -85,7 +85,7 @@ Plans:
 **Plans:** 4 plans
 
 Plans:
-- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [x] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
 - [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
 - [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
 - [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
@@ -104,7 +104,7 @@ Plans:
 **Plans:** 4 plans
 
 Plans:
-- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [x] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
 - [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
 - [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
 - [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
@@ -122,7 +122,7 @@ Plans:
 **Plans:** 4 plans
 
 Plans:
-- [ ] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
+- [x] 04-01-PLAN.md — Extensible RO1→RO3 item mapping table (`HybridItemMap` + `<DataDir>/rathena/item_map.json` overrides + `HybridItemMapTests`) (`**Executor:** gemini`)
 - [ ] 04-02-PLAN.md — rAthena `PACKETVER 20200401` drop, inventory, zeny/weight, and consumable protocol (`0x0ADD`/`0x00A1`/`0x0362`/`0x0B08`–`0x0B0B`/`0x0A37`/`0x07FA`/`0x00AF`/`0x0439`/`0x01C8` 15B override + `RathenaChar.Money` + pure `TryParse*` parsers) (`**Executor:** claude`)
 - [ ] 04-03-PLAN.md — `HybridUid` floor-item/item-GUID helpers, `IHybridInventory`, `HybridInventory` (`31037`/`32700` drops, `5009`/`5007`/`31322` bag/equip/zeny/weight sync, `31323`/`31336`/`31337`/`31314`/`31301`/`31400` hooks), `HybridSync` (14 deps), and live client verification (`**Executor:** claude`)
 - [ ] 04-04-PLAN.md — `FakeRathenaServer` item/drop extensions, `RathenaProtocolTests` parser tests, `HybridInventoryTests` loopback suite, and full CI closure (`**Executor:** gemini`)
@@ -134,6 +134,6 @@ Plans:
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
-| 4. RO1 Items & Drops | 0/4 | Planned (04-01 Gemini ready) | - |
+| 4. RO1 Items & Drops | 1/4 | In progress (04-02/04-03 Claude handoff) | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
