@@ -29,7 +29,16 @@ public sealed partial class RathenaLink : IDisposable
     /// <summary>The PACKETVER 20200401 packet sizes every connection of this link frames with.</summary>
     internal RoPacketTable PacketTable { get; } = RoPacketTable.Empty;
 
-    private sealed record MapCalibration(long SceneEntry, int OffsetX, int OffsetZ, bool Ok);
+    /// <summary>
+    /// A map's place in RO3. <see cref="Ok"/> is the calibration's match test; a map that failed it but has a scene
+    /// (izlude, match 0.45) is still followed (<see cref="Follows"/>): the character on the right map with its cells a
+    /// few metres off beats the two sides staying on different maps (inferred). Only a passed calibration suppresses
+    /// RO3's own spawns and NPCs (<see cref="IsCalibratedScene"/>).
+    /// </summary>
+    private sealed record MapCalibration(long SceneEntry, int OffsetX, int OffsetZ, bool Ok)
+    {
+        public bool Follows => SceneEntry != 0;
+    }
 
     /// <summary>The host's clock: every player's hold windows (portal, attack) read it, so tests drive them with a fake one.</summary>
     internal TimeProvider Clock { get; }
@@ -133,7 +142,7 @@ public sealed partial class RathenaLink : IDisposable
     public void Ro3Walked(string account, long scene, float x, float z, bool stop)
     {
         if (Player(account) is not { } player) return;
-        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Ok || cal.SceneEntry != scene) return;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Follows || cal.SceneEntry != scene) return;
         player.FollowRo3((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), stop);
     }
 
@@ -149,7 +158,7 @@ public sealed partial class RathenaLink : IDisposable
     public bool Ro3TouchedPortal(string account, long scene, float x, float z)
     {
         if (Player(account) is not { } player) return false;
-        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Ok || cal.SceneEntry != scene) return false;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Follows || cal.SceneEntry != scene) return false;
         return player.WalkOntoNearestWarp((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), PortalReachCells);
     }
 
@@ -160,7 +169,7 @@ public sealed partial class RathenaLink : IDisposable
 
     /// <summary>An rAthena cell in RO3 world metres: one cell is one metre (bridge Calibration), cell centre.</summary>
     public (long Scene, float X, float Z)? ToRo3(string map, int x, int y) =>
-        _maps.TryGetValue(map, out var c) && c.Ok && c.SceneEntry != 0
+        _maps.TryGetValue(map, out var c) && c.Follows
             ? (c.SceneEntry, x + 0.5f + c.OffsetX, y + 0.5f + c.OffsetZ)
             : null;
 
