@@ -104,6 +104,7 @@ public sealed partial class HybridProgression
     public async Task PublishAsync(GameSession s, ProgressionChange change)
     {
         if (s.Role == null || s.Progress == null || s.Account is not { } acc) return;
+        Trace(acc, $"publish base={change.BaseInfo} plan={change.StatPlan} stats={change.Stats} exp+{change.BaseExpGain}/{change.JobExpGain} loading={s.SceneLoading}");
         if (change.BaseInfo) await character.SyncBaseInfoAsync(s);
         if (change.StatPlan)
         {
@@ -165,7 +166,7 @@ public sealed partial class HybridProgression
         int cost = 0;
         for (int i = 0; i < Ro1StatRules.StatCount; i++)
         {
-            if (wanted[i] < st.BaseStats[i] || wanted[i] > Ro1StatRules.MaxStat) return await RefuseAllocateAsync(s, req, ErrorCodes.Parameter, st);
+            if (wanted[i] < st.BaseStats[i] || (wanted[i] > st.BaseStats[i] && wanted[i] > Ro1StatRules.MaxStat)) return await RefuseAllocateAsync(s, req, ErrorCodes.Parameter, st);
             cost += Ro1StatRules.RaiseCost(st.BaseStats[i], wanted[i]);
         }
         if (cost == 0) return await ReplyAllocateAsync(s, req, 0, BuildPlan(st));

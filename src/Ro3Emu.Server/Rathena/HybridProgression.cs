@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Romsg;
 using Ro3Emu.Server.Game;
 
@@ -10,8 +11,24 @@ namespace Ro3Emu.Server.Rathena;
 /// (BaseAttrInfo) and the stat sheet (31008/31048) read; an EXP gain floats as 31322. 31500 becomes CZ_STATUS_CHANGE
 /// 0x00BB after the RO1 cost check; rAthena answers 0x00BC. Nothing is written to RO3's RoleProgress.
 /// </summary>
-public sealed partial class HybridProgression(RathenaLink link, CharacterService character, ILogger<HybridProgression> log) : IHybridProgression
+public sealed partial class HybridProgression(
+    RathenaLink link, CharacterService character, IOptions<ServerOptions> options, ILogger<HybridProgression> log) : IHybridProgression
 {
+    /// <summary>Diagnostic trace of the progression bridge, appended while the link is on (below 2 MB). Not game rules.</summary>
+    private readonly string? _tracePath = link.Enabled ? Path.Combine(options.Value.DataDir, "rathena", "hybrid-progression.log") : null;
+
+    private void Trace(string? account, string text)
+    {
+        if (_tracePath == null) return;
+        try
+        {
+            var file = new FileInfo(_tracePath);
+            if (file.Exists && file.Length > 2 * 1024 * 1024) file.Delete();
+            File.AppendAllText(_tracePath, $"{DateTime.Now:HH:mm:ss.fff} {account ?? "-"} {text}{Environment.NewLine}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>What one tick's progression events changed, published once by <see cref="PublishAsync"/>.</summary>
     public sealed class ProgressionChange
     {
@@ -55,8 +72,13 @@ public sealed partial class HybridProgression(RathenaLink link, CharacterService
 
     public void ApplyBaseInfo(GameSession s, RoleBaseInfo info)
     {
-        if (s.Account is not { } acc || link.Player(acc) is not { } player) return;
+        if (s.Account is not { } acc || link.Player(acc) is not { } player)
+        {
+            Trace(s.Account, $"5066 native: knows={s.Account != null && link.Knows(s.Account)} player={s.Account != null && link.Player(s.Account) != null}");
+            return;
+        }
         var st = _states.GetValueOrDefault(acc);
+        Trace(acc, $"5066 hybrid: rathena lv {player.Character.Level}/{player.Character.JobLevel} state={(st == null ? "none" : $"{st.BaseLevel}/{st.JobLevel} exp {st.BaseExp}/{st.NextBaseExp}")}");
         info.Level = Math.Max(1, st != null ? EffectiveBaseLevel(st, player) : player.Character.Level);
         info.JobLevel = Math.Max(1, st != null ? EffectiveJobLevel(st, player) : player.Character.JobLevel);
         if (st == null) return;
@@ -66,8 +88,13 @@ public sealed partial class HybridProgression(RathenaLink link, CharacterService
 
     public BaseAttrInfo? BuildAttr(GameSession s)
     {
-        if (!OwnsProgression(s) || s.Account is not { } acc) return null;
+        if (!OwnsProgression(s) || s.Account is not { } acc)
+        {
+            Trace(s.Account, "5067 native");
+            return null;
+        }
         var st = State(acc);
+        Trace(acc, $"5067 hybrid: stats {string.Join(',', st.BaseStats)} points {st.StatusPoints} hasStatus={st.HasStatus}");
         var plan = BuildPlan(st);
         var info = new BaseAttrInfo { CurPlanIndex = 0, AllAttrPoints = st.StatusPoints + plan.UsedAttrPoints };
         info.AllPlanBaseProperty[0] = plan;
@@ -130,6 +157,7 @@ public sealed partial class HybridProgression(RathenaLink link, CharacterService
         (st.Mdef1, st.Mdef2, st.Hit, st.Flee1, st.Flee2, st.Crit, st.Amotion) = (ev.Mdef1, ev.Mdef2, ev.Hit, ev.Flee1, ev.Flee2, ev.Crit, ev.Aspd);
         st.HasStatus = true;
         change.BaseInfo = change.StatPlan = change.Stats = true;
+        Trace(account, $"0x00BD: points {ev.StatusPoints} stats {string.Join(',', st.BaseStats)} amotion {ev.Aspd}");
     }
 
     private static void SeedLevels(AccountProgressionState st, RathenaPlayer player)
