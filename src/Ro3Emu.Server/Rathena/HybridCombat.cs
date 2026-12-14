@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Romsg;
 using Ro3Emu.Server.Data;
 using Ro3Emu.Server.Data.Config;
@@ -22,8 +23,13 @@ public enum HybridLifeChange
 /// </summary>
 public sealed partial class HybridCombat(
     RathenaLink link, HybridWorldMirror mirror, CombatService combat, CharacterService character, SkillService skills,
-    MonsterService monsters, GameData data, GameLoop loop, ILogger<HybridCombat> log) : IHybridCombat
+    MonsterService monsters, GameData data, GameLoop loop, IOptions<ServerOptions> options, ILogger<HybridCombat> log) : IHybridCombat
 {
+    /// <summary>Diagnostic timing of the attack path (31102 to rAthena's hits), appended while the link is on; kept below
+    /// <see cref="TimingLogMaxBytes"/>. Not part of the game rules.</summary>
+    private readonly string? _timingPath = link.Enabled ? Path.Combine(options.Value.DataDir, "rathena", "hybrid-timing.log") : null;
+    private const long TimingLogMaxBytes = 2 * 1024 * 1024;
+
     /// <summary>A repeated 31102 on the same target resends 0x0437 at most this often. (inferred)</summary>
     private const long AttackResendMs = 500;
 
@@ -46,6 +52,20 @@ public sealed partial class HybridCombat(
         public long Hp, MaxHp, Sp, MaxSp;
         public bool HasHp, HasMaxHp, HasSp, HasMaxSp;
         public bool PendingReviveClear;
+        public long CastAtMs, LastSwingMs;
+        public bool FirstHitPending;
+    }
+
+    private void Timing(string account, string text)
+    {
+        if (_timingPath == null) return;
+        try
+        {
+            var file = new FileInfo(_timingPath);
+            if (file.Exists && file.Length > TimingLogMaxBytes) file.Delete();
+            File.AppendAllText(_timingPath, $"{DateTime.Now:HH:mm:ss.fff} {account} {text}{Environment.NewLine}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private AccountCombatState State(string account)
@@ -107,8 +127,15 @@ public sealed partial class HybridCombat(
         await s.SendGameAsync(CombatService.UseSkill, new CastSkillRsp { Result = 0, SessionId = combat.NextSessionId(), IsAutoCast = req.IsAutoCast });
         var st = State(acc);
         long now = loop.NowMs;
-        if (st.ActiveTargetAid == target.Aid && now - st.LastAttackSentMs < AttackResendMs) return true;
+        // each 0x0437 restarts rAthena's attack (clif_parse_ActionRequest_sub: unit_stop_attack first): repeat it only when
+        // the running one ended
+        bool running = player.AttackTarget == target.Aid;
+        Timing(acc, $"31102 target={target.Aid} running={running}");
+        if (running || st.ActiveTargetAid == target.Aid && now - st.LastAttackSentMs < AttackResendMs) return true;
+        (st.CastAtMs, st.FirstHitPending) = (now, true);
         player.Attack(target.Aid, continuous: true);
+        string where = player.Units.TryGetValue(target.Aid, out var u) ? $" mob {u.X},{u.Y}" : "";
+        Timing(acc, $"0x0437 sent target={target.Aid} me {player.Character.X},{player.Character.Y}{where}");
         (st.ActiveTargetAid, st.LastAttackSentMs, st.AttackOriginX, st.AttackOriginZ) = (target.Aid, now, s.Position.X, s.Position.Z);
         return true;
     }
@@ -160,6 +187,7 @@ public sealed partial class HybridCombat(
         if (!RathenaEvents.IsCombatAction(ev.ActionType) || s.Role is not { } role || s.SceneLoading || !s.ReceivesMessages) return;
         if (Side(s, role.Id, account, player, ev.SrcId) is not { } src || Side(s, role.Id, account, player, ev.TargetId) is not { } dst) return;
         if (src.Self && dst.Self) return;
+        if (src.Self) TimeSwing(account, ev);
         long damage = Math.Max(0L, ev.Damage) + Math.Max(0L, ev.Damage2);
         bool miss = ev.ActionType == RathenaEvents.DmgLuckyDodge || damage <= 0;
         var result = miss ? DamageHitResult.Miss
@@ -192,6 +220,15 @@ public sealed partial class HybridCombat(
         return new CombatSide(false, u.Uid, new Vec3 { X = u.X, Y = u.Y, Z = u.Z }, u.Element, u.TemplateId);
     }
 
+    private void TimeSwing(string account, ActionPerformedEvent ev)
+    {
+        var st = State(account);
+        long now = loop.NowMs;
+        string since = st.FirstHitPending ? $"first hit +{now - st.CastAtMs} ms after 0x0437" : $"swing +{now - st.LastSwingMs} ms after previous";
+        Timing(account, $"0x08C8 {since} dmg={ev.Damage} type={ev.ActionType} amotion={ev.SrcSpeed} dmotion={ev.DmgSpeed}");
+        (st.FirstHitPending, st.LastSwingMs) = (false, now);
+    }
+
     /// <summary>
     /// The RO3 skill a swing is drawn with: the player's current normal attack, a mob's template NormalSkill. Its hit
     /// effect is the skill's (CombatService.HitEffect), else the default hit. (inferred: RO1 sends no skill for a normal hit)
@@ -208,8 +245,12 @@ public sealed partial class HybridCombat(
         mirror.UpdateMonsterHp(s, account, ev.Aid, ev.Hp, ev.MaxHp, batch);
 
     /// <summary>ZC_ATTACK_FAILURE_FOR_DISTANCE 0x0139: the target was out of reach; RathenaPlayer already walked toward it and asked again (logged).</summary>
-    public void ApplyAttackRangeFail(GameSession s, AttackFailedDistanceEvent ev) =>
+    public void ApplyAttackRangeFail(GameSession s, AttackFailedDistanceEvent ev)
+    {
+        if (s.Account is { } acc)
+            Timing(acc, $"0x0139 out of reach: target {ev.TargetX},{ev.TargetY} me {ev.PlayerX},{ev.PlayerY} range {ev.AttackRange}");
         LogOutOfRange(log, s.Role?.Name, ev.TargetAid, ev.TargetX, ev.TargetY, ev.PlayerX, ev.PlayerY, ev.AttackRange);
+    }
 
     /// <summary>
     /// ZC_PAR_CHANGE 0x00B0 of HP, max HP, SP or max SP. HP reaching 0 is a death (pc_dead), HP above 0 while dead a

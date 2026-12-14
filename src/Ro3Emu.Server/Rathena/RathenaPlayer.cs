@@ -213,6 +213,9 @@ public sealed partial class RathenaPlayer : IDisposable
         Send(p);
     }
 
+    /// <summary>The unit of the running continuous attack, 0 when none (walked away, interrupted, dead, warped).</summary>
+    public uint AttackTarget => (uint)Interlocked.Read(ref _attackTarget);
+
     /// <summary>Stops holding back position reports for the attack (interrupt, death, walk away, target gone).</summary>
     public void ClearAttackHold() => Interlocked.Exchange(ref _attackTarget, 0);
 
