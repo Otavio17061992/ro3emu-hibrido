@@ -20,6 +20,7 @@ public sealed partial class RathenaLink : IDisposable
     private readonly ConcurrentDictionary<string, RathenaPlayer> _players = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MapCalibration> _maps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, string> _rathenaMapOfScene = [];
+    private readonly RathenaCredentialStore? _credentialStore;
 
     public bool Enabled { get; }
     public string Host { get; }
@@ -61,6 +62,8 @@ public sealed partial class RathenaLink : IDisposable
             return;
         }
         PacketTable = RoPacketTable.Load(table);
+        _credentialStore = new RathenaCredentialStore(dir);
+        foreach (var (account, cred) in _credentialStore.Load()) _credentials[account] = cred;
         using var doc = JsonDocument.Parse(File.ReadAllBytes(calibration));
         foreach (var m in doc.RootElement.GetProperty("maps").EnumerateObject())
         {
@@ -90,8 +93,16 @@ public sealed partial class RathenaLink : IDisposable
         }
     }
 
-    /// <summary>Kept in memory only, to open the account's rAthena player when it selects a role.</summary>
-    public void Remember(string account, string user, string pass) => _credentials[account] = (user, pass);
+    /// <summary>
+    /// The rAthena login of an account, to open its rAthena player when it selects a role. Also kept on disk
+    /// (<see cref="RathenaCredentialStore"/>): after a restart the client signs in with its saved token and no password.
+    /// </summary>
+    public void Remember(string account, string user, string pass)
+    {
+        if (_credentials.TryGetValue(account, out var known) && known == (user, pass)) return;
+        _credentials[account] = (user, pass);
+        if (_credentialStore?.Save(_credentials) == false) LogCredentialsNotSaved(_log, account);
+    }
 
     /// <summary>An account's rAthena player has events waiting (called on its reader thread; HybridSync drains it at once).</summary>
     public Action<string>? EventsWaiting { get; set; }
@@ -202,6 +213,9 @@ public sealed partial class RathenaLink : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena login server {Host}:{Port} unreachable: {Error}")]
     private static partial void LogLoginUnreachable(ILogger log, string host, int port, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena login of {Account} could not be saved: it lasts until the server stops")]
+    private static partial void LogCredentialsNotSaved(ILogger log, string account);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena enter for {Account} failed: {Error}")]
     private static partial void LogEnterFailed(ILogger log, string account, string error);
