@@ -23,6 +23,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     private readonly Channel<byte> _restarts = Channel.CreateUnbounded<byte>();
     private readonly Channel<uint> _nameRequests = Channel.CreateUnbounded<uint>();
     private readonly Channel<bool> _loadEndAcks = Channel.CreateUnbounded<bool>();
+    private readonly Channel<(ushort StatusType, byte Amount)> _statusUps = Channel.CreateUnbounded<(ushort StatusType, byte Amount)>();
+    private readonly Channel<string> _chats = Channel.CreateUnbounded<string>();
     private readonly SemaphoreSlim _mapSendLock = new(1, 1);
 
     private readonly Task _loginLoop;
@@ -39,6 +41,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     public uint AccountId { get; set; } = 2_000_001;
     public uint CharId { get; set; } = 150_001;
     public string CharName { get; set; } = "HybridHero";
+    public int CharBaseLevel { get; set; } = 1;
+    public int CharJobLevel { get; set; } = 1;
     public string StartMap { get; set; } = "prontera.gat";
     public int StartX { get; set; } = 150;
     public int StartY { get; set; } = 186;
@@ -69,8 +73,22 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x0086 16",
             "0x0087 12",
             "0x0088 10",
+            "0x008E -1",
             "0x0091 22",
             "0x0095 30",
+            "0x00B0 8",
+            "0x00B1 8",
+            "0x00B2 3",
+            "0x00B3 3",
+            "0x00BB 5",
+            "0x00BC 6",
+            "0x00BD 44",
+            "0x00BE 5",
+            "0x00F3 -1",
+            "0x0139 16",
+            "0x013A 4",
+            "0x0141 14",
+            "0x0148 8",
             "0x00B0 8",
             "0x00B1 8",
             "0x00B2 3",
@@ -79,6 +97,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x013A 4",
             "0x0148 8",
             "0x0195 102",
+            "0x019B 10",
+            "0x02C1 -1",
             "0x035F 5",
             "0x0360 6",
             "0x0368 6",
@@ -92,6 +112,7 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x0A30 106",
             "0x0AC4 -1",
             "0x0AC5 156",
+            "0x0ACB 12",
             "0x0ADF 58"));
 
         File.WriteAllText(Path.Combine(rathenaDir, "map_calibration.json"), """
@@ -131,6 +152,22 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         using var cts = new CancellationTokenSource(timeout);
         await _loadEndAcks.Reader.ReadAsync(cts.Token);
     }
+
+    public async Task<(ushort StatusType, byte Amount)> WaitForStatusUpAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _statusUps.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadStatusUp(out (ushort StatusType, byte Amount) statusUp) => _statusUps.Reader.TryRead(out statusUp);
+
+    public async Task<string> WaitForChatAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _chats.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadChat(out string line) => _chats.Reader.TryRead(out line!);
 
     public async Task SendRawAsync(byte[] bytes)
     {
@@ -200,6 +237,40 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
 
     public Task SendAttackRangeAsync(short range) =>
         SendRawAsync(BuildAttackRange(range));
+
+    public Task SendFullStatusAsync(ushort statusPoints,
+        byte str, byte neededStr, byte agi, byte neededAgi, byte vit, byte neededVit,
+        byte @int, byte neededInt, byte dex, byte neededDex, byte luk, byte neededLuk,
+        short atk1 = 10, short atk2 = 0, short matk1 = 10, short matk2 = 5,
+        short def1 = 0, short def2 = 1, short mdef1 = 0, short mdef2 = 1,
+        short hit = 10, short flee1 = 10, short flee2 = 1, short crit = 1, short aspd = 647) =>
+        SendRawAsync(BuildFullStatus(statusPoints, str, neededStr, agi, neededAgi, vit, neededVit,
+            @int, neededInt, dex, neededDex, luk, neededLuk,
+            atk1, atk2, matk1, matk2, def1, def2, mdef1, mdef2, hit, flee1, flee2, crit, aspd));
+
+    public Task SendCoupleStatusAsync(uint statusType, int baseValue, int bonusValue) =>
+        SendRawAsync(BuildCoupleStatus(statusType, baseValue, bonusValue));
+
+    public Task SendStatusUpgradeCostAsync(ushort statusId, byte neededPoints) =>
+        SendRawAsync(BuildStatusUpgradeCost(statusId, neededPoints));
+
+    public Task SendStatusChangeAckAsync(ushort statusId, bool ok, byte value) =>
+        SendRawAsync(BuildStatusChangeAck(statusId, ok, value));
+
+    public Task SendLongParChangeAsync(ushort varId, int amount) =>
+        SendRawAsync(BuildLongParChange(varId, amount));
+
+    public Task SendLongLongParChangeAsync(ushort varId, long amount) =>
+        SendRawAsync(BuildLongLongParChange(varId, amount));
+
+    public Task SendUnitEffectAsync(uint aid, uint effectId) =>
+        SendRawAsync(BuildUnitEffect(aid, effectId));
+
+    public Task SendChatReplyAsync(string text) =>
+        SendRawAsync(BuildChatReply(text));
+
+    public Task SendColoredChatReplyAsync(string text, uint aid = 0, uint color = 0xFFFFFF) =>
+        SendRawAsync(BuildColoredChatReply(text, aid, color));
 
     // ---- PACKETVER 20200401 builders ----
 
@@ -371,6 +442,107 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         return p;
     }
 
+    public static byte[] BuildFullStatus(ushort statusPoints,
+        byte str, byte neededStr, byte agi, byte neededAgi, byte vit, byte neededVit,
+        byte @int, byte neededInt, byte dex, byte neededDex, byte luk, byte neededLuk,
+        short atk1 = 10, short atk2 = 0, short matk1 = 10, short matk2 = 5,
+        short def1 = 0, short def2 = 1, short mdef1 = 0, short mdef2 = 1,
+        short hit = 10, short flee1 = 10, short flee2 = 1, short crit = 1, short aspd = 647)
+    {
+        byte[] p = Pkt.Make(44, 0x00BD);
+        Pkt.W16(p, 2, statusPoints);
+        p[4] = str; p[5] = neededStr;
+        p[6] = agi; p[7] = neededAgi;
+        p[8] = vit; p[9] = neededVit;
+        p[10] = @int; p[11] = neededInt;
+        p[12] = dex; p[13] = neededDex;
+        p[14] = luk; p[15] = neededLuk;
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(16), atk1);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(18), atk2);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(20), matk1);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(22), matk2);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(24), def1);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(26), def2);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(28), mdef1);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(30), mdef2);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(32), hit);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(34), flee1);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(36), flee2);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(38), crit);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(40), aspd);
+        return p;
+    }
+
+    public static byte[] BuildCoupleStatus(uint statusType, int baseValue, int bonusValue)
+    {
+        byte[] p = Pkt.Make(14, 0x0141);
+        Pkt.W32(p, 2, statusType);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(6), baseValue);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(10), bonusValue);
+        return p;
+    }
+
+    public static byte[] BuildStatusUpgradeCost(ushort statusId, byte neededPoints)
+    {
+        byte[] p = Pkt.Make(5, 0x00BE);
+        Pkt.W16(p, 2, statusId);
+        p[4] = neededPoints;
+        return p;
+    }
+
+    public static byte[] BuildStatusChangeAck(ushort statusId, bool ok, byte value)
+    {
+        byte[] p = Pkt.Make(6, 0x00BC);
+        Pkt.W16(p, 2, statusId);
+        p[4] = (byte)(ok ? 1 : 0);
+        p[5] = value;
+        return p;
+    }
+
+    public static byte[] BuildLongParChange(ushort varId, int amount)
+    {
+        byte[] p = Pkt.Make(8, 0x00B1);
+        Pkt.W16(p, 2, varId);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(4), amount);
+        return p;
+    }
+
+    public static byte[] BuildLongLongParChange(ushort varId, long amount)
+    {
+        byte[] p = Pkt.Make(12, 0x0ACB);
+        Pkt.W16(p, 2, varId);
+        Pkt.W64(p, 4, amount);
+        return p;
+    }
+
+    public static byte[] BuildUnitEffect(uint aid, uint effectId)
+    {
+        byte[] p = Pkt.Make(10, 0x019B);
+        Pkt.W32(p, 2, aid);
+        Pkt.W32(p, 6, effectId);
+        return p;
+    }
+
+    public static byte[] BuildChatReply(string text)
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes(text);
+        byte[] p = Pkt.Make(4 + bytes.Length + 1, 0x008E);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        bytes.CopyTo(p, 4);
+        return p;
+    }
+
+    public static byte[] BuildColoredChatReply(string text, uint aid = 0, uint color = 0xFFFFFF)
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes(text);
+        byte[] p = Pkt.Make(12 + bytes.Length + 1, 0x02C1);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        Pkt.W32(p, 4, aid);
+        Pkt.W32(p, 8, color);
+        bytes.CopyTo(p, 12);
+        return p;
+    }
+
     public static void WriteMoveData(byte[] b, int o, int fx, int fy, int tx, int ty)
     {
         b[o] = (byte)(fx >> 2);
@@ -436,8 +608,9 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                 byte[] page = Pkt.Make(4 + 155, 0x099D);
                 Pkt.W16(page, 2, (ushort)page.Length);
                 Pkt.W32(page, 4, CharId);
+                BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(4 + 24), CharJobLevel);
                 Pkt.W16(page, 4 + 64, 0); // Novice
-                Pkt.W16(page, 4 + 72, 1); // Lv 1
+                Pkt.W16(page, 4 + 72, (ushort)CharBaseLevel);
                 Pkt.Str(page, 4 + 88, CharName, 24);
                 page[4 + 118] = 0; // slot 0
                 await stream.WriteAsync(page, _cts.Token);
@@ -514,6 +687,18 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                 case 0x00B2: // CZ_RESTART (3B total: 2 id + 1 type)
                     byte[] rst = await ReadExactAsync(stream, 1, _cts.Token);
                     _restarts.Writer.TryWrite(rst[0]);
+                    break;
+                case 0x00BB: // CZ_STATUS_CHANGE (5B total: 2 id + 2 statusType + 1 amount)
+                    byte[] st = await ReadExactAsync(stream, 3, _cts.Token);
+                    _statusUps.Writer.TryWrite((BinaryPrimitives.ReadUInt16LittleEndian(st.AsSpan(0, 2)), st[2]));
+                    break;
+                case 0x00F3: // CZ_REQUEST_CHAT (variable: 2 id + 2 len + NUL-terminated Latin1 text)
+                    byte[] lenBytes = await ReadExactAsync(stream, 2, _cts.Token);
+                    ushort totalLen = BinaryPrimitives.ReadUInt16LittleEndian(lenBytes);
+                    byte[] chatPayload = totalLen > 4 ? await ReadExactAsync(stream, totalLen - 4, _cts.Token) : [];
+                    int nul = Array.IndexOf(chatPayload, (byte)0);
+                    string line = Encoding.Latin1.GetString(chatPayload, 0, nul < 0 ? chatPayload.Length : nul);
+                    _chats.Writer.TryWrite(line);
                     break;
                 default:
                     throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "Unexpected client packet 0x{0:X4}", id));

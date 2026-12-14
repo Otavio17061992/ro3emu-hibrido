@@ -279,4 +279,172 @@ public sealed class RathenaProtocolTests
         Assert.Null(RathenaPlayer.TryParseChatReplyPacket(Pkt.Make(5, 0x008E))); // empty line
         Assert.Null(RathenaPlayer.TryParseChatReplyPacket(Pkt.Make(8, 0x00B0)));
     }
+
+    [Theory]
+    [InlineData(0x00BD, 44)]
+    [InlineData(0x00BE, 5)]
+    [InlineData(0x00BC, 6)]
+    [InlineData(0x0141, 14)]
+    [InlineData(0x0ACB, 12)]
+    [InlineData(0x019B, 10)]
+    [InlineData(0x008E, -1)]
+    [InlineData(0x02C1, -1)]
+    public void RoPacketTableEmptyKnowsPhase3ProgressionPacketLengths(ushort opcode, int expectedLength) =>
+        Assert.Equal(expectedLength, RoPacketTable.Empty.Length(opcode));
+
+    [Fact]
+    public void TryParseFullStatusPacketDecodes44ByteStatusAndRejectsInvalidBuffers()
+    {
+        byte[] frame = FakeRathenaServer.BuildFullStatus(
+            statusPoints: 48,
+            str: 12, neededStr: 3, agi: 15, neededAgi: 3, vit: 8, neededVit: 2,
+            @int: 9, neededInt: 2, dex: 21, neededDex: 4, luk: 5, neededLuk: 2,
+            atk1: 28, atk2: 14, matk1: 22, matk2: 11, def1: 7, def2: 9,
+            mdef1: 4, mdef2: 6, hit: 31, flee1: 27, flee2: 3, crit: 5, aspd: 647);
+
+        var parsed = RathenaPlayer.TryParseFullStatusPacket(frame);
+        Assert.NotNull(parsed);
+        Assert.Equal((ushort)48, parsed.StatusPoints);
+        Assert.Equal((byte)12, parsed.Str);
+        Assert.Equal((byte)3, parsed.NeededStr);
+        Assert.Equal((byte)15, parsed.Agi);
+        Assert.Equal((byte)3, parsed.NeededAgi);
+        Assert.Equal((byte)8, parsed.Vit);
+        Assert.Equal((byte)2, parsed.NeededVit);
+        Assert.Equal((byte)9, parsed.Int);
+        Assert.Equal((byte)2, parsed.NeededInt);
+        Assert.Equal((byte)21, parsed.Dex);
+        Assert.Equal((byte)4, parsed.NeededDex);
+        Assert.Equal((byte)5, parsed.Luk);
+        Assert.Equal((byte)2, parsed.NeededLuk);
+        Assert.Equal((short)28, parsed.Atk1);
+        Assert.Equal((short)14, parsed.Atk2);
+        Assert.Equal((short)22, parsed.Matk1);
+        Assert.Equal((short)11, parsed.Matk2);
+        Assert.Equal((short)7, parsed.Def1);
+        Assert.Equal((short)9, parsed.Def2);
+        Assert.Equal((short)4, parsed.Mdef1);
+        Assert.Equal((short)6, parsed.Mdef2);
+        Assert.Equal((short)31, parsed.Hit);
+        Assert.Equal((short)27, parsed.Flee1);
+        Assert.Equal((short)3, parsed.Flee2);
+        Assert.Equal((short)5, parsed.Crit);
+        Assert.Equal((short)647, parsed.Aspd);
+
+        Assert.Null(RathenaPlayer.TryParseFullStatusPacket(new byte[43]));
+        Assert.Null(RathenaPlayer.TryParseFullStatusPacket(new byte[44])); // wrong opcode 0x0000
+    }
+
+    [Fact]
+    public void TryParseCoupleStatusPacketDecodes4ByteStatusTypeAndBonus()
+    {
+        var parsed = RathenaPlayer.TryParseCoupleStatusPacket(FakeRathenaServer.BuildCoupleStatus(RathenaEvents.SpStr, 25, 4));
+        Assert.NotNull(parsed);
+        Assert.Equal((uint)RathenaEvents.SpStr, parsed.StatusType);
+        Assert.Equal(25, parsed.BaseValue);
+        Assert.Equal(4, parsed.BonusValue);
+
+        // Live PACKETVER 20200401 layout: uint32 statusType at 2, int32 base at 6, int32 bonus at 10
+        byte[] live = [0x41, 0x01, 0x0D, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00];
+        var liveParsed = RathenaPlayer.TryParseCoupleStatusPacket(live);
+        Assert.NotNull(liveParsed);
+        Assert.Equal((uint)RathenaEvents.SpStr, liveParsed.StatusType);
+        Assert.Equal(1, liveParsed.BaseValue);
+        Assert.Equal(3, liveParsed.BonusValue);
+
+        Assert.Null(RathenaPlayer.TryParseCoupleStatusPacket(new byte[13]));
+        Assert.Null(RathenaPlayer.TryParseCoupleStatusPacket(new byte[14])); // wrong opcode
+    }
+
+    [Fact]
+    public void TryParseUpgradeCostAckLongExpAndUnitEffectDecodeAndRejectInvalidBuffers()
+    {
+        var cost = RathenaPlayer.TryParseStatusUpgradeCostPacket(FakeRathenaServer.BuildStatusUpgradeCost(RathenaEvents.SpUStr, 5));
+        Assert.NotNull(cost);
+        Assert.Equal(RathenaEvents.SpUStr, cost.StatusId);
+        Assert.Equal((byte)5, cost.NeededPoints);
+        Assert.Null(RathenaPlayer.TryParseStatusUpgradeCostPacket(new byte[4]));
+        Assert.Null(RathenaPlayer.TryParseStatusUpgradeCostPacket(new byte[5]));
+
+        var ackOk = RathenaPlayer.TryParseStatusChangeAckPacket(FakeRathenaServer.BuildStatusChangeAck(RathenaEvents.SpAgi, true, 12));
+        Assert.NotNull(ackOk);
+        Assert.Equal(RathenaEvents.SpAgi, ackOk.StatusId);
+        Assert.True(ackOk.Ok);
+        Assert.Equal((byte)12, ackOk.Value);
+
+        var ackFail = RathenaPlayer.TryParseStatusChangeAckPacket(FakeRathenaServer.BuildStatusChangeAck(RathenaEvents.SpStr, false, 30));
+        Assert.NotNull(ackFail);
+        Assert.False(ackFail.Ok);
+        Assert.Equal((byte)30, ackFail.Value);
+        Assert.Null(RathenaPlayer.TryParseStatusChangeAckPacket(new byte[5]));
+        Assert.Null(RathenaPlayer.TryParseStatusChangeAckPacket(new byte[6]));
+
+        var longPar = RathenaPlayer.TryParseLongParChangePacket(FakeRathenaServer.BuildLongParChange(RathenaEvents.SpBaseExp, 123_456));
+        Assert.NotNull(longPar);
+        Assert.Equal(RathenaEvents.SpBaseExp, longPar.VarId);
+        Assert.Equal(123_456L, longPar.Value);
+        Assert.Null(RathenaPlayer.TryParseLongParChangePacket(new byte[7]));
+        Assert.Null(RathenaPlayer.TryParseLongParChangePacket(new byte[8]));
+
+        var longLong = RathenaPlayer.TryParseLongLongParChangePacket(FakeRathenaServer.BuildLongLongParChange(RathenaEvents.SpBaseExp, 5_000_000_000L));
+        Assert.NotNull(longLong);
+        Assert.Equal(RathenaEvents.SpBaseExp, longLong.VarId);
+        Assert.Equal(5_000_000_000L, longLong.Value);
+        Assert.Null(RathenaPlayer.TryParseLongLongParChangePacket(new byte[11]));
+        Assert.Null(RathenaPlayer.TryParseLongLongParChangePacket(new byte[12]));
+
+        var fx = RathenaPlayer.TryParseUnitEffectPacket(FakeRathenaServer.BuildUnitEffect(2_000_001, RathenaEvents.EffectBaseLevelUp));
+        Assert.NotNull(fx);
+        Assert.Equal(2_000_001u, fx.Aid);
+        Assert.Equal(RathenaEvents.EffectBaseLevelUp, fx.EffectId);
+        Assert.Null(RathenaPlayer.TryParseUnitEffectPacket(new byte[9]));
+        Assert.Null(RathenaPlayer.TryParseUnitEffectPacket(new byte[10]));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 2)]
+    [InlineData(10, 2)]
+    [InlineData(11, 3)]
+    [InlineData(20, 3)]
+    [InlineData(21, 4)]
+    [InlineData(30, 4)]
+    [InlineData(31, 5)]
+    [InlineData(80, 9)]
+    [InlineData(81, 10)]
+    [InlineData(90, 10)]
+    [InlineData(91, 11)]
+    [InlineData(98, 11)]
+    [InlineData(99, 0)]
+    public void Ro1StatRulesStepCostMatchesPreRenewalTiers(int current, int expectedCost) =>
+        Assert.Equal(expectedCost, Ro1StatRules.StepCost(current));
+
+    [Theory]
+    [InlineData(1, 1, 0)]
+    [InlineData(10, 5, 0)]
+    [InlineData(10, 12, 5)]   // 2 + 3
+    [InlineData(30, 35, 24)]  // 4 + 5 + 5 + 5 + 5 (vs RO3 flat 4 * 5 = 20)
+    [InlineData(98, 99, 11)]
+    public void Ro1StatRulesRaiseCostSumsAcrossTierBoundaries(int from, int to, int expected) =>
+        Assert.Equal(expected, Ro1StatRules.RaiseCost(from, to));
+
+    [Fact]
+    public void Ro1StatRulesTotalSpentScaleExpAndAmotionWorkAcrossEdges()
+    {
+        Assert.Equal(0, Ro1StatRules.TotalSpent([1, 1, 1, 1, 1, 1]));
+        Assert.Equal(20, Ro1StatRules.TotalSpent([11, 1, 1, 1, 1, 1]));
+        Assert.Equal(23, Ro1StatRules.TotalSpent([12, 1, 1, 1, 1, 1]));
+
+        Assert.Equal(0L, Ro1StatRules.ScaleExp(0, 100, 14));
+        Assert.Equal(1L, Ro1StatRules.ScaleExp(1, 10_000, 6));
+        Assert.Equal(7L, Ro1StatRules.ScaleExp(50, 100, 14));
+        Assert.Equal(12L, Ro1StatRules.ScaleExp(5_000_000_000L, 10_000_000_000L, 25));
+        Assert.Equal(42L, Ro1StatRules.ScaleExp(42, 0, 14));
+        Assert.Equal(42L, Ro1StatRules.ScaleExp(42, 100, 0));
+        Assert.Equal(14L, Ro1StatRules.ScaleExp(150, 100, 14));
+
+        Assert.Equal(135, Ro1StatRules.AmotionToAspd(647));
+        Assert.Equal(190, Ro1StatRules.AmotionToAspd(100));
+        Assert.Equal(1, Ro1StatRules.AmotionToAspd(2500));
+    }
 }
