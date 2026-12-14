@@ -84,6 +84,9 @@ public sealed partial class RathenaLink : IDisposable
     /// <summary>Kept in memory only, to open the account's rAthena player when it selects a role.</summary>
     public void Remember(string account, string user, string pass) => _credentials[account] = (user, pass);
 
+    /// <summary>An account's rAthena player has events waiting (called on its reader thread; HybridSync drains it at once).</summary>
+    public Action<string>? EventsWaiting { get; set; }
+
     public bool Knows(string account) => Enabled && _credentials.ContainsKey(account);
 
     public RathenaPlayer? Player(string account) => _players.TryGetValue(account, out var p) && p.Alive ? p : null;
@@ -111,6 +114,7 @@ public sealed partial class RathenaLink : IDisposable
         {
             var player = await RathenaPlayer.ConnectAsync(this, cred.User, cred.Pass, preferredName, _log);
             if (player == null) return null;
+            player.EventsWaiting = () => EventsWaiting?.Invoke(account);
             _players[account] = player;
             return player.Character;
         }

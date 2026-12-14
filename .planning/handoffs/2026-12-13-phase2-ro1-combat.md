@@ -101,3 +101,10 @@ Causa: em `unit.cpp` `unit_attack_timer_sub`, quando o jogador está fora do alc
 Correção: agora `RathenaPlayer.ChaseTarget` faz o papel do cliente do RO1. Ao receber `0x0139` do alvo atacado, envia `0x035F` até a célula do alvo e repete `0x0437`; o `unit_attack` guarda isso como step action e ataca quando chega ao alcance. As repetições têm um intervalo mínimo de 300 ms (`ChaseIntervalMs`).
 
 Para o `02-03`: o FakeRathenaServer ainda não registra o `0x0437` que recebe. O teste deve verificar que, depois de um `0x0139`, chegam `0x035F` (célula do alvo) e `0x0437`.
+
+### Terceira correção: resposta mais rápida
+
+Três mudanças:
+- **Leitura imediata:** `RathenaPlayer.EventsWaiting` → `RathenaLink.EventsWaiting` → `HybridSync.OnEventsWaiting`. O leitor avisa o loop uma vez, e `AckEvents` no início do `Drain` rearma o aviso. O loop drena na hora (`PostRuntime`), sem esperar o tick de até 50 ms; o tick continua como reserva.
+- **Andar e atacar juntos:** `Attack()` já envia `0x035F` antes do `0x0437` quando o alvo está além do alcance. O alcance vem do `0x013A` `ZC_ATTACK_RANGE`, padrão 1. Assim não se espera o `attackabletime` e o `0x0139` do rAthena.
+- **Bug antigo:** a drenagem imediata revelou um bug que o atraso escondia: o `Scene.Leaving` do login apagava os monstros já recebidos para a cena de destino. `OnSceneLeavingAsync` agora mantém a cena do mapa atual do personagem no rAthena.

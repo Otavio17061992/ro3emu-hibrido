@@ -33,6 +33,8 @@ public sealed partial class RathenaPlayer : IDisposable
     private long _attackTarget; // AID of the continuous attack, 0 none
     private int _attackRadius;
     private long _lastChaseMs;
+    private volatile int _attackRange = 1;
+    private int _signalled;
 
     /// <summary>
     /// Cells the RO3 player must get away from where it arrived (login or warp) before a touch of its client's portal walks
@@ -66,6 +68,13 @@ public sealed partial class RathenaPlayer : IDisposable
     internal const long ChaseIntervalMs = 300;
 
     public RathenaChar Character { get => _character; private set => _character = value; }
+
+    /// <summary>Called on the reader thread when events wait and the game loop was not yet told (once until <see cref="AckEvents"/>),
+    /// so they are drained at once instead of on the next 50 ms tick.</summary>
+    public Action? EventsWaiting { get; set; }
+
+    /// <summary>The game loop is draining: the next queued event signals <see cref="EventsWaiting"/> again.</summary>
+    public void AckEvents() => Interlocked.Exchange(ref _signalled, 0);
     public bool Alive => _alive;
     public ConcurrentDictionary<uint, RathenaUnit> Units { get; } = new();
 
@@ -96,6 +105,7 @@ public sealed partial class RathenaPlayer : IDisposable
             return;
         }
         _events.Enqueue(ev);
+        if (Interlocked.Exchange(ref _signalled, 1) == 0) EventsWaiting?.Invoke();
     }
 
     private static long PackCell(int x, int y) => ((long)x << 32) | (uint)y;
@@ -182,6 +192,7 @@ public sealed partial class RathenaPlayer : IDisposable
             int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y)) : 0;
             Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
             Interlocked.Exchange(ref _attackTarget, targetAid);
+            if (t != null && start > _attackRange) WalkTo(t.X, t.Y); // as ChaseTarget, without waiting for rAthena's 0x0139
         }
         var p = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
         Pkt.W32(p, 2, targetAid);
@@ -496,6 +507,9 @@ public sealed partial class RathenaPlayer : IDisposable
             case 0x00B0 when TryParseParChangePacket(d) is { VarId: RathenaEvents.SpHp or RathenaEvents.SpMaxHp or RathenaEvents.SpSp or RathenaEvents.SpMaxSp } par:
                 Enqueue(par); // ZC_PAR_CHANGE of a tracked vital; other stats are not mirrored yet
                 break;
+            case 0x013A when d.Length >= 4: // ZC_ATTACK_RANGE: the weapon's reach in cells (sent on login and equip)
+                _attackRange = Math.Max(1, (int)Pkt.I16(d, 2));
+                break;
             case 0x0148 when d.Length >= 8: // ZC_RESURRECTION
                 Enqueue(new UnitResurrectedEvent(Pkt.U32(d, 2), Pkt.I16(d, 6)));
                 break;
@@ -518,14 +532,20 @@ public sealed partial class RathenaPlayer : IDisposable
         if (!Alive || (uint)Interlocked.Read(ref _attackTarget) != targetAid) return;
         long now = NowMs;
         if (now - Interlocked.Read(ref _lastChaseMs) < ChaseIntervalMs) return;
-        Interlocked.Exchange(ref _lastChaseMs, now);
-        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
-        Pkt.WritePos(mv, 2, x, y, 0);
-        Send(mv);
+        WalkTo(x, y);
         var act = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
         Pkt.W32(act, 2, targetAid);
         act[6] = RathenaEvents.ActAttackRepeat;
         Send(act);
+    }
+
+    /// <summary>Walks toward an attack target's cell (CZ_REQUEST_MOVE2 0x035F); the 0x0437 sent next becomes rAthena's step action.</summary>
+    private void WalkTo(int x, int y)
+    {
+        Interlocked.Exchange(ref _lastChaseMs, NowMs);
+        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
+        Pkt.WritePos(mv, 2, x, y, 0);
+        Send(mv);
     }
 
     /// <summary>ZC_NOTIFY_ACT 0x08C8 (see <see cref="ActionPerformedEvent"/>), or null when short or another packet.</summary>

@@ -31,6 +31,7 @@ public sealed partial class HybridSync(
         scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
         scene.HybridSuppressesNativeNpcs = s => s.Account != null && link.IsCalibratedScene(s.SceneEntry);
         sessions.AccountGone = OnAccountGone;
+        link.EventsWaiting = OnEventsWaiting;
         scene.Loaded.Subscribe(OnSceneLoadedAsync);
         scene.Resync.Subscribe(OnSceneResyncAsync);
         scene.Leaving.Subscribe(OnSceneLeavingAsync);
@@ -54,6 +55,26 @@ public sealed partial class HybridSync(
         }
     }
 
+    /// <summary>
+    /// rAthena events of an account arrived (reader thread): drain them now rather than on the next tick, so a hit, an HP
+    /// change or a death reaches the client without the up to 50 ms of <see cref="GameLoop.TickInterval"/>. The tick
+    /// still drains whatever this misses.
+    /// </summary>
+    private void OnEventsWaiting(string account)
+    {
+        if (loop.Phase != GameLoopPhase.Accepting) return;
+        try
+        {
+            loop.PostRuntime(() =>
+            {
+                if (sessions.ByAccount(account) is { Role: not null } session && sessions.IsWinner(session) && link.TryGetPlayer(account, out var player))
+                    Drain(session, account, player);
+                return Task.CompletedTask;
+            }, "hybrid events");
+        }
+        catch (InvalidOperationException) { } // the loop began quiescing in between
+    }
+
     /// <summary>What one tick's events did to the player itself, for <see cref="HybridCombat.PublishAsync"/>.</summary>
     private sealed class SelfChange
     {
@@ -69,6 +90,7 @@ public sealed partial class HybridSync(
     /// </summary>
     private void Drain(GameSession session, string account, RathenaPlayer player)
     {
+        player.AckEvents();
         var events = new List<RathenaEvent>();
         for (int i = 0; i < MaxEventsPerTick && player.TryDequeueEvent(out var ev); i++) events.Add(ev);
         var batch = new HybridTickBatch();
@@ -200,7 +222,11 @@ public sealed partial class HybridSync(
     /// </summary>
     private Task OnSceneLeavingAsync(GameSession s)
     {
-        if (s.Account is { } account) mirror.ClearScene(account, s.SceneEntry);
+        if (s.Account is not { } account) return Task.CompletedTask;
+        // the scene of the rAthena character's own map keeps its units: entering it (login, a same-scene move) leaves it first
+        if (link.Player(account) is { } p && link.ToRo3(p.Character.Map, p.Character.X, p.Character.Y)?.Scene == s.SceneEntry)
+            return Task.CompletedTask;
+        mirror.ClearScene(account, s.SceneEntry);
         return Task.CompletedTask;
     }
 
