@@ -76,6 +76,27 @@ public static class RathenaEvents
     public const ushort SpSp = 7;    // SP_SP
     public const ushort SpMaxSp = 8; // SP_MAXSP
 
+    // Progression ids of map.hpp enum _sp (verified in rAthena src/map/map.hpp, PACKETVER 20200401). rAthena names the
+    // attack pair SP_ATK1/SP_ATK2. Levels, points and derived stats come as ZC_PAR_CHANGE 0x00B0, EXP as
+    // ZC_LONGLONGPAR_CHANGE 0x0ACB (clif.cpp clif_updatestatus), STR..LUK as ZC_COUPLESTATUS 0x0141, the SP_U* costs
+    // as ZC_STATUS_CHANGE 0x00BE.
+    public const ushort SpBaseExp = 1, SpJobExp = 2, SpStatusPoint = 9, SpBaseLevel = 11, SpSkillPoint = 12;
+    public const ushort SpStr = 13, SpAgi = 14, SpVit = 15, SpInt = 16, SpDex = 17, SpLuk = 18;
+    public const ushort SpNextBaseExp = 22, SpNextJobExp = 23, SpWeight = 24, SpMaxWeight = 25;
+    public const ushort SpUStr = 32, SpUAgi = 33, SpUVit = 34, SpUInt = 35, SpUDex = 36, SpULuk = 37;
+    public const ushort SpAttack1 = 41, SpAttack2 = 42, SpMatk1 = 43, SpMatk2 = 44, SpDef1 = 45, SpDef2 = 46;
+    public const ushort SpMdef1 = 47, SpMdef2 = 48, SpHit = 49, SpFlee1 = 50, SpFlee2 = 51, SpCritical = 52, SpAspd = 53;
+    public const ushort SpJobLevel = 55;
+
+    /// <summary>ZC_NOTIFY_EFFECT 0x019B effect ids (clif.hpp e_notify_effect NOTIFYEFFECT_BASE_LEVEL_UP 0,
+    /// NOTIFYEFFECT_JOB_LEVEL_UP 1; pc.cpp pc_checkbaselevelup / pc_checkjoblevelup).</summary>
+    public const uint EffectBaseLevelUp = 0, EffectJobLevelUp = 1;
+
+    /// <summary>Whether a 0x00B0/0x00B1/0x0ACB status id is a progression value the bridge mirrors. SP_HP..SP_MAXSP stay
+    /// with <see cref="PlayerVitalsChangedEvent"/>.</summary>
+    public static bool IsTrackedProgressionParam(ushort varId) => varId is SpBaseExp or SpJobExp or SpStatusPoint or SpBaseLevel
+        or SpSkillPoint or (>= SpStr and <= SpLuk) or SpNextBaseExp or SpNextJobExp or (>= SpAttack1 and <= SpAspd) or SpJobLevel;
+
     /// <summary>CZ_REQUEST_ACT2 0x0437 action byte (clif.cpp clif_parse_ActionRequest_sub): DMG_NORMAL hits once,
     /// DMG_REPEAT keeps attacking.</summary>
     public const byte ActAttackOnce = 0, ActAttackRepeat = 7;
@@ -111,3 +132,27 @@ public sealed record UnitResurrectedEvent(uint Aid, short Type) : RathenaEvent;
 /// <summary>ZC_ATTACK_FAILURE_FOR_DISTANCE 0x0139, 16 bytes: targetAID, target x/y, own x/y, current attack range.</summary>
 public sealed record AttackFailedDistanceEvent(uint TargetAid, short TargetX, short TargetY, short PlayerX, short PlayerY,
     short AttackRange) : RathenaEvent;
+
+/// <summary>
+/// ZC_STATUS 0x00BD, 44 bytes (packets.hpp PACKET_ZC_STATUS, clif.cpp clif_initialstatus): point 2, str..luk with the
+/// cost of their next point 4..15, attPower 16, refiningPower 18, max_mattPower 20, min_mattPower 22, itemdefPower 24,
+/// plusdefPower 26, mdefPower 28, plusmdefPower 30, hit 32, flee 34, plusflee 36, critical 38, ASPD 40 (amotion).
+/// </summary>
+public sealed record FullStatusLoadedEvent(ushort StatusPoints, byte Str, byte NeededStr, byte Agi, byte NeededAgi, byte Vit, byte NeededVit,
+    byte Int, byte NeededInt, byte Dex, byte NeededDex, byte Luk, byte NeededLuk, short Atk1, short Atk2, short Matk1, short Matk2,
+    short Def1, short Def2, short Mdef1, short Mdef2, short Hit, short Flee1, short Flee2, short Crit, short Aspd) : RathenaEvent;
+
+/// <summary>ZC_COUPLESTATUS 0x0141, 14 bytes: statusType (SP_STR..SP_LUK), base value, bonus from equipment and status.</summary>
+public sealed record CoupleStatusChangedEvent(uint StatusType, int BaseValue, int BonusValue) : RathenaEvent;
+
+/// <summary>ZC_STATUS_CHANGE 0x00BE, 5 bytes: SP_USTR..SP_ULUK, points the next raise of that stat costs.</summary>
+public sealed record StatusUpgradeCostChangedEvent(ushort StatusId, byte NeededPoints) : RathenaEvent;
+
+/// <summary>ZC_STATUS_CHANGE_ACK 0x00BC, 6 bytes: the answer to CZ_STATUS_CHANGE 0x00BB (pc.cpp pc_statusup).</summary>
+public sealed record StatusChangeAckEvent(ushort StatusId, bool Ok, byte Value) : RathenaEvent;
+
+/// <summary>A progression value of ZC_PAR_CHANGE 0x00B0, ZC_LONGPAR_CHANGE 0x00B1 or ZC_LONGLONGPAR_CHANGE 0x0ACB.</summary>
+public sealed record StatParamChangedEvent(ushort VarId, long Value) : RathenaEvent;
+
+/// <summary>ZC_NOTIFY_EFFECT 0x019B, 10 bytes: aid, effectId (see <see cref="RathenaEvents.EffectBaseLevelUp"/>).</summary>
+public sealed record UnitEffectEvent(uint Aid, uint EffectId) : RathenaEvent;

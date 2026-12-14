@@ -74,6 +74,12 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x0139 => 16, // ZC_ATTACK_FAILURE_FOR_DISTANCE: targetAID, target x/y, x/y, currentAttRange
         0x013A => 4,  // ZC_ATTACK_RANGE: currentAttRange
         0x0148 => 8,  // ZC_RESURRECTION: gid, type
+        0x00BD => 44, // ZC_STATUS (packets.hpp PACKET_ZC_STATUS): point, str..luk with their costs, atk..aspd
+        0x00BE => 5,  // ZC_STATUS_CHANGE: statusID, value (cost of the next SP_USTR..SP_ULUK point)
+        0x00BC => 6,  // ZC_STATUS_CHANGE_ACK: sp, ok, value
+        0x0141 => 14, // ZC_COUPLESTATUS: statusType (uint32), defaultStatus, plusStatus
+        0x0ACB => 12, // ZC_LONGLONGPAR_CHANGE: varID, amount (int64; EXP since PACKETVER 20170830)
+        0x019B => 10, // ZC_NOTIFY_EFFECT: aid, effectId
         _ => 0,
     };
 }
@@ -221,6 +227,8 @@ internal static class Pkt
         return Encoding.ASCII.GetString(b, offset, end < 0 ? count : end - offset);
     }
 
+    public static long I64(byte[] b, int o) => BinaryPrimitives.ReadInt64LittleEndian(b.AsSpan(o));
+    public static void W64(byte[] b, int o, long v) => BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(o), v);
     public static uint U32(byte[] b, int o) => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(o));
     public static int I32(byte[] b, int o) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(o));
     public static ushort U16(byte[] b, int o) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(o));

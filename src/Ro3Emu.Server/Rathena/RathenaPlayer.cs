@@ -236,7 +236,7 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private sealed record LoginTicket(uint LoginId1, uint Aid, uint LoginId2, byte Sex, int CharPort);
 
-    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level);
+    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level, int JobLevel);
 
     private sealed record CharTicket(CharEntry Chosen, uint Cid, string Map, int MapPort);
 
@@ -309,7 +309,9 @@ public sealed partial class RathenaPlayer : IDisposable
                 case 0x099D or 0x0B72:
                     if (d.Length <= 4) { listDone = true; break; }
                     for (int o = 4; o + 155 <= d.Length; o += 155) // CHARACTER_INFO, PACKETVER 20200401
-                        chars.Add(new CharEntry(Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72)));
+                        // joblevel: int32 at o + 24 (packets.hpp CHARACTER_INFO: GID, int64 exp, money, int64 jobexp, joblevel)
+                        chars.Add(new CharEntry(Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72),
+                            Math.Max(1, Pkt.I32(d, o + 24))));
                     break;
                 case 0x08B9: // HC_SECOND_PASSWD_LOGIN: seed, AID, state
                     uint seed = Pkt.U32(d, 2);
@@ -336,7 +338,7 @@ public sealed partial class RathenaPlayer : IDisposable
             LogCharRefused(log, name, made?.Id ?? 0);
             return null;
         }
-        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1);
+        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1, 1);
     }
 
     /// <summary>CH_SELECT_CHAR 0x0066, then HC_NOTIFY_ZONESVR 0x0AC5: char id, map name, map server port.</summary>
@@ -380,7 +382,7 @@ public sealed partial class RathenaPlayer : IDisposable
                 var (x, y, _) = Pkt.PosDir(d, 6);
                 await map.SendAsync(Pkt.Make(2, 0x007D));
                 var c = chosen.Chosen;
-                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y), log, clock);
+                var player = new RathenaPlayer(map, new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y, c.JobLevel), log, clock);
                 player.Start();
                 LogEntered(log, c.Name, c.Job, c.Level, chosen.Map, x, y);
                 return player;
@@ -508,7 +510,7 @@ public sealed partial class RathenaPlayer : IDisposable
                 Enqueue(hp);
                 break;
             case 0x00B0 when TryParseParChangePacket(d) is { VarId: RathenaEvents.SpHp or RathenaEvents.SpMaxHp or RathenaEvents.SpSp or RathenaEvents.SpMaxSp } par:
-                Enqueue(par); // ZC_PAR_CHANGE of a tracked vital; other stats are not mirrored yet
+                Enqueue(par); // ZC_PAR_CHANGE of a tracked vital; progression values go to HandleProgressionPacket
                 break;
             case 0x013A when d.Length >= 4: // ZC_ATTACK_RANGE: the weapon's reach in cells (sent on login and equip)
                 _attackRange = Math.Max(1, (int)Pkt.I16(d, 2));
@@ -521,7 +523,50 @@ public sealed partial class RathenaPlayer : IDisposable
                 ChaseTarget(far.TargetAid, far.TargetX, far.TargetY);
                 Enqueue(far);
                 break;
+            default:
+                HandleProgressionPacket(id, d);
+                break;
         }
+    }
+
+    /// <summary>The progression packets of the map server (Phase 3): status window, stat costs, levels, EXP, level-up effects.</summary>
+    private void HandleProgressionPacket(ushort id, byte[] d)
+    {
+        RathenaEvent? ev = id switch
+        {
+            0x00BD => TryParseFullStatusPacket(d),
+            0x0141 => TryParseCoupleStatusPacket(d),
+            0x00BE => TryParseStatusUpgradeCostPacket(d),
+            0x00BC => TryParseStatusChangeAckPacket(d),
+            0x00B0 => TryParseParChangePacket(d) is { } par ? new StatParamChangedEvent(par.VarId, par.Value) : null,
+            0x00B1 => TryParseLongParChangePacket(d),
+            0x0ACB => TryParseLongLongParChangePacket(d),
+            0x019B => TryParseUnitEffectPacket(d),
+            _ => null,
+        };
+        if (ev is StatParamChangedEvent stat)
+        {
+            if (!RathenaEvents.IsTrackedProgressionParam(stat.VarId)) return;
+            int level = (int)Math.Clamp(stat.Value, 1, int.MaxValue);
+            if (stat.VarId == RathenaEvents.SpBaseLevel) Character = Character with { Level = level };
+            else if (stat.VarId == RathenaEvents.SpJobLevel) Character = Character with { JobLevel = level };
+        }
+        if (ev != null) Enqueue(ev);
+    }
+
+    /// <summary>
+    /// CZ_STATUS_CHANGE 0x00BB, 5 bytes: statusType (SP_STR..SP_LUK) 2, amount 4 (clif_packetdb.hpp
+    /// <c>parseable_packet(0x00bb,5,clif_parse_StatusUp,2,4)</c>). pc.cpp pc_statusup honors amount > 1, caps it at the
+    /// affordable increase and answers ZC_STATUS_CHANGE 0x00BE (SP_U*), ZC_PAR_CHANGE SP_STATUSPOINT and
+    /// ZC_STATUS_CHANGE_ACK 0x00BC ok=1 with the new value; a refusal is 0x00BC ok=0.
+    /// </summary>
+    public void RaiseStat(ushort statusType, byte amount = 1)
+    {
+        if (!Alive || amount == 0) return;
+        var p = Pkt.Make(5, 0x00BB);
+        Pkt.W16(p, 2, statusType);
+        p[4] = amount;
+        Send(p);
     }
 
     /// <summary>
@@ -566,6 +611,39 @@ public sealed partial class RathenaPlayer : IDisposable
     /// <summary>ZC_PAR_CHANGE 0x00B0: varID 2, count 4; null when short or another packet.</summary>
     internal static PlayerVitalsChangedEvent? TryParseParChangePacket(byte[] d) =>
         d.Length < 8 || Pkt.U16(d, 0) != 0x00B0 ? null : new PlayerVitalsChangedEvent(Pkt.U16(d, 2), Pkt.I32(d, 4));
+
+    /// <summary>ZC_STATUS 0x00BD (see <see cref="FullStatusLoadedEvent"/>); null when short or another packet.</summary>
+    internal static FullStatusLoadedEvent? TryParseFullStatusPacket(byte[] d)
+    {
+        if (d.Length < 44 || Pkt.U16(d, 0) != 0x00BD) return null;
+        return new FullStatusLoadedEvent(Pkt.U16(d, 2), d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15],
+            Pkt.I16(d, 16), Pkt.I16(d, 18), Pkt.I16(d, 20), Pkt.I16(d, 22), Pkt.I16(d, 24), Pkt.I16(d, 26), Pkt.I16(d, 28),
+            Pkt.I16(d, 30), Pkt.I16(d, 32), Pkt.I16(d, 34), Pkt.I16(d, 36), Pkt.I16(d, 38), Pkt.I16(d, 40));
+    }
+
+    /// <summary>ZC_COUPLESTATUS 0x0141: statusType 2 (uint32), defaultStatus 6, plusStatus 10.</summary>
+    internal static CoupleStatusChangedEvent? TryParseCoupleStatusPacket(byte[] d) =>
+        d.Length < 14 || Pkt.U16(d, 0) != 0x0141 ? null : new CoupleStatusChangedEvent(Pkt.U32(d, 2), Pkt.I32(d, 6), Pkt.I32(d, 10));
+
+    /// <summary>ZC_STATUS_CHANGE 0x00BE: statusID 2, value 4.</summary>
+    internal static StatusUpgradeCostChangedEvent? TryParseStatusUpgradeCostPacket(byte[] d) =>
+        d.Length < 5 || Pkt.U16(d, 0) != 0x00BE ? null : new StatusUpgradeCostChangedEvent(Pkt.U16(d, 2), d[4]);
+
+    /// <summary>ZC_STATUS_CHANGE_ACK 0x00BC: sp 2, ok 4, value 5.</summary>
+    internal static StatusChangeAckEvent? TryParseStatusChangeAckPacket(byte[] d) =>
+        d.Length < 6 || Pkt.U16(d, 0) != 0x00BC ? null : new StatusChangeAckEvent(Pkt.U16(d, 2), d[4] != 0, d[5]);
+
+    /// <summary>ZC_LONGPAR_CHANGE 0x00B1: varID 2, amount 4 (int32).</summary>
+    internal static StatParamChangedEvent? TryParseLongParChangePacket(byte[] d) =>
+        d.Length < 8 || Pkt.U16(d, 0) != 0x00B1 ? null : new StatParamChangedEvent(Pkt.U16(d, 2), Pkt.I32(d, 4));
+
+    /// <summary>ZC_LONGLONGPAR_CHANGE 0x0ACB: varID 2, amount 4 (int64).</summary>
+    internal static StatParamChangedEvent? TryParseLongLongParChangePacket(byte[] d) =>
+        d.Length < 12 || Pkt.U16(d, 0) != 0x0ACB ? null : new StatParamChangedEvent(Pkt.U16(d, 2), Pkt.I64(d, 4));
+
+    /// <summary>ZC_NOTIFY_EFFECT 0x019B: aid 2, effectId 6.</summary>
+    internal static UnitEffectEvent? TryParseUnitEffectPacket(byte[] d) =>
+        d.Length < 10 || Pkt.U16(d, 0) != 0x019B ? null : new UnitEffectEvent(Pkt.U32(d, 2), Pkt.U32(d, 6));
 
     private void StopMove(uint aid, int x, int y)
     {
