@@ -6,16 +6,29 @@ using Ro3Emu.Server.Maps;
 
 namespace Ro3Emu.Server.Rathena;
 
-/// <summary>What one game-loop tick has for one session: at most one 31037, then 31081 walks/stops, then 31014 facings.</summary>
+/// <summary>
+/// What one game-loop tick has for one session: at most one 31037, then 31081 walks/stops, 31014 facings, then combat:
+/// 31100 swings, 31101 hits, 31048 HP changes and 31049 deaths, in that order (a hit's numbers after its swing, a death
+/// after the hit that killed).
+/// </summary>
 public sealed class HybridTickBatch
 {
     public List<EntityBase> Enters { get; } = [];
     public List<ulong> Leaves { get; } = [];
     public List<MovementChangeNtf> Moves { get; } = [];
     public List<EntityFaceToAll> Faces { get; } = [];
+    public List<UseInSkillInfo> UseSkills { get; } = [];
+    public List<SkillHitInfo> SkillHits { get; } = [];
+    public List<AOIAttrChange> AttrChanges { get; } = [];
+    public List<EntityBase> StateChanges { get; } = [];
 
-    public bool IsEmpty => Enters.Count == 0 && Leaves.Count == 0 && Moves.Count == 0 && Faces.Count == 0;
+    public bool IsEmpty => Enters.Count == 0 && Leaves.Count == 0 && Moves.Count == 0 && Faces.Count == 0
+        && UseSkills.Count == 0 && SkillHits.Count == 0 && AttrChanges.Count == 0 && StateChanges.Count == 0;
 }
+
+/// <summary>A mirrored rAthena unit as combat reads it: where it is now (RO3 metres), its HP and its template's camp and element.</summary>
+public readonly record struct MirroredUnitSnapshot(uint Aid, long Uid, int Job, long TemplateId, long SceneEntry, float X, float Y, float Z,
+    float Face, int Hp, int MaxHp, bool IsMonster, bool Dead, int Camp, int Element);
 
 /// <summary>
 /// The rAthena monsters and NPCs around each hybrid player, drawn by its RO3 client. rAthena already filters what a
@@ -33,6 +46,13 @@ public sealed partial class HybridWorldMirror(
     /// <summary>HP drawn for a unit rAthena sends -1 for (unhurt mobs: clif.cpp sends HP only below max).</summary>
     private const int UnknownHp = 100;
 
+    /// <summary>
+    /// How long a killed mob's body stays before it leaves the client: NPCConfig._iBodyRemainTime of its template, kept
+    /// within these bounds (RO1 removes a dead mob at once with 0x0080 type 1; RO3 needs time for its death animation).
+    /// (inferred)
+    /// </summary>
+    private const long CorpseMinMs = 1500, CorpseMaxMs = 2500, CorpseDefaultMs = 2000;
+
     private readonly Dictionary<string, Dictionary<uint, MirroredUnit>> _byAccount = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class MirroredUnit
@@ -49,7 +69,7 @@ public sealed partial class HybridWorldMirror(
         public int Speed, Level, Hp, MaxHp;
         public bool Dead, Moving;
         public float ToX, ToY, ToZ, SegmentSpeed;
-        public long BornTimeMs, MoveStartMs, MoveEndMs;
+        public long BornTimeMs, MoveStartMs, MoveEndMs, CorpseRemoveMs;
 
         public bool IsMonster => Kind is RathenaUnitKind.Mob or RathenaUnitKind.MobAbr or RathenaUnitKind.MobBionic;
     }
@@ -100,6 +120,13 @@ public sealed partial class HybridWorldMirror(
         units.TryGetValue(unit.Aid, out var old);
         if (ResolvePoint(ev.Map, unit.X, unit.Y, old?.Y) is not { } at) return;
         long now = NowMs;
+        if (old is { CorpseRemoveMs: > 0 })
+        {
+            // the AID came back while its body still lay there: the body leaves first, the unit enters anew
+            units.Remove(unit.Aid);
+            if (Live(session, old.SceneEntry)) batch.Leaves.Add((ulong)old.Uid);
+            old = null;
+        }
         bool known = old != null && old.SceneEntry == at.Scene;
         var m = known ? old! : NewUnit(unit, at.Scene, now);
         units[unit.Aid] = m;
@@ -176,7 +203,97 @@ public sealed partial class HybridWorldMirror(
     private void OnUnitVanished(GameSession session, string account, UnitVanishedEvent ev, HybridTickBatch batch)
     {
         var units = UnitsOf(account);
-        if (units.Remove(ev.Aid, out var m) && Live(session, m.SceneEntry)) batch.Leaves.Add((ulong)m.Uid);
+        if (!units.TryGetValue(ev.Aid, out var m)) return;
+        if (ev.VanishType == 1 && m.IsMonster && !m.Dead && m.CorpseRemoveMs == 0)
+        {
+            KillMonster(session, m, batch);
+            return;
+        }
+        units.Remove(ev.Aid);
+        if (Live(session, m.SceneEntry)) batch.Leaves.Add((ulong)m.Uid);
+    }
+
+    /// <summary>
+    /// ZC_NOTIFY_VANISH type 1 (CLR_DEAD) of a mob: it stops, shows HP 0 and the Dead state (31048, 31049), and its body
+    /// leaves after <see cref="CorpseMinMs"/>..<see cref="CorpseMaxMs"/> (<see cref="TickCorpses"/>).
+    /// </summary>
+    private void KillMonster(GameSession session, MirroredUnit m, HybridTickBatch batch)
+    {
+        long now = NowMs;
+        bool live = Live(session, m.SceneEntry);
+        if (m.Moving)
+        {
+            var at = CurrentPos(m, now);
+            (m.X, m.Y, m.Z) = (at.X, at.Y, at.Z);
+            m.Moving = false;
+            if (live) batch.Moves.Add(BuildMoveStop(m, now));
+        }
+        m.Dead = true;
+        m.Hp = 0;
+        var template = NPCConfig.Get(data, m.TemplateId);
+        long remain = template?.BodyRemainTime is > 0 and var ms ? ms : CorpseDefaultMs;
+        m.CorpseRemoveMs = now + Math.Clamp(remain, CorpseMinMs, CorpseMaxMs);
+        if (!live) return;
+        var hp = new AOIAttrChange { EntityUuid = (ulong)m.Uid };
+        hp.Property.Add(new AoIProperty { Idx = CharacterService.Hp, Data = 0, BaseData = 0 });
+        batch.AttrChanges.Add(hp);
+        batch.StateChanges.Add(new EntityBase
+        {
+            Uuid = (ulong)m.Uid, EntityTemplateID = (ulong)m.TemplateId, EntityCamp = (int)(template?.Camp ?? 3),
+            ElementType = (int)(template?.Element ?? 0), State = EntityState.Dead, NotifyType = EntityBase.Types.NotifyType.Base,
+        });
+    }
+
+    /// <summary>Bodies whose time ran out leave the client (31037).</summary>
+    public void TickCorpses(GameSession session, HybridTickBatch batch)
+    {
+        if (session.Account is not { } account || !_byAccount.TryGetValue(account, out var units)) return;
+        long now = NowMs;
+        List<uint>? expired = null;
+        foreach (var m in units.Values)
+            if (m.CorpseRemoveMs > 0 && now >= m.CorpseRemoveMs) (expired ??= []).Add(m.Aid);
+        if (expired == null) return;
+        foreach (var aid in expired)
+            if (units.Remove(aid, out var m) && Live(session, m.SceneEntry)) batch.Leaves.Add((ulong)m.Uid);
+    }
+
+    /// <summary>A mirrored unit of the account, alive or a body, where it stands now.</summary>
+    public bool TryGetUnit(string account, uint aid, out MirroredUnitSnapshot unit)
+    {
+        unit = default;
+        if (!_byAccount.TryGetValue(account, out var units) || !units.TryGetValue(aid, out var m)) return false;
+        var template = m.IsMonster ? NPCConfig.Get(data, m.TemplateId) : null;
+        var at = CurrentPos(m, NowMs);
+        unit = new MirroredUnitSnapshot(m.Aid, m.Uid, m.Job, m.TemplateId, m.SceneEntry, at.X, at.Y, at.Z, m.Face, m.Hp, m.MaxHp,
+            m.IsMonster, m.Dead || m.CorpseRemoveMs > 0, (int)(template?.Camp ?? 3), (int)(template?.Element ?? 0));
+        return true;
+    }
+
+    /// <summary>A living mirrored monster of the account: what a normal attack may target.</summary>
+    public bool TryGetAliveMonster(string account, uint aid, out MirroredUnitSnapshot monster) =>
+        TryGetUnit(account, aid, out monster) && monster.IsMonster && !monster.Dead;
+
+    /// <summary>
+    /// ZC_HP_INFO 0x0977: the mob's HP and max HP, drawn with 31048 carrying both 101 (max HP) and 2000 (HP): an unhurt mob
+    /// entered with <see cref="UnknownHp"/> as its maximum, so the bar needs the real one.
+    /// </summary>
+    public bool UpdateMonsterHp(GameSession session, string account, uint aid, int hp, int maxHp, HybridTickBatch batch)
+    {
+        if (!_byAccount.TryGetValue(account, out var units) || !units.TryGetValue(aid, out var m) || !m.IsMonster) return false;
+        m.MaxHp = Math.Max(1, maxHp);
+        m.Hp = Math.Clamp(hp, 0, m.MaxHp);
+        if (!Live(session, m.SceneEntry)) return true;
+        var change = new AOIAttrChange { EntityUuid = (ulong)m.Uid };
+        change.Property.Add(new AoIProperty { Idx = AttributeId.MaxHp, Data = m.MaxHp, BaseData = m.MaxHp });
+        change.Property.Add(new AoIProperty { Idx = CharacterService.Hp, Data = m.Hp, BaseData = m.Hp });
+        batch.AttrChanges.Add(change);
+        return true;
+    }
+
+    /// <summary>Turns a mirrored unit toward what it strikes (its 31100 carries the facing too).</summary>
+    public void SetFacing(string account, uint aid, float face)
+    {
+        if (_byAccount.TryGetValue(account, out var units) && units.TryGetValue(aid, out var m) && !m.Moving) m.Face = face;
     }
 
     private void OnUnitNameUpdated(string account, UnitNameUpdatedEvent ev)
@@ -222,7 +339,7 @@ public sealed partial class HybridWorldMirror(
         long now = NowMs;
         var view = new AoIViewChangeData();
         foreach (var m in units.Values)
-            if (m.SceneEntry == session.SceneEntry) view.Bases.Add(BuildEntity(m, now));
+            if (m.SceneEntry == session.SceneEntry && !m.Dead && m.CorpseRemoveMs == 0) view.Bases.Add(BuildEntity(m, now));
         if (view.Bases.Count > 0) await session.SendGameAsync(GameAoiSink.SyncAoiView, view);
     }
 
@@ -246,6 +363,10 @@ public sealed partial class HybridWorldMirror(
         }
         foreach (var move in batch.Moves) await session.SendGameAsync(GameAoiSink.MovementChange, move);
         foreach (var face in batch.Faces) await session.SendGameAsync(GameAoiSink.EntityFaceToAllId, face);
+        foreach (var use in batch.UseSkills) await session.SendGameAsync(CombatService.UseInSkill, use);
+        foreach (var hit in batch.SkillHits) await session.SendGameAsync(CombatService.SkillHit, hit);
+        foreach (var change in batch.AttrChanges) await session.SendGameAsync(CombatService.AoiAttrChange, change);
+        foreach (var state in batch.StateChanges) await session.SendGameAsync(CombatService.EntityBaseChange, state);
     }
 
     // ---- RO3 messages ----

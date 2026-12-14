@@ -10,8 +10,9 @@ namespace Ro3Emu.Server.Rathena;
 /// <see cref="RathenaLink.Ro3Walked"/> from RoleSessionService.WalkAsync. Nothing is subscribed when the link is off.
 /// </summary>
 public sealed partial class HybridSync(
-    RathenaLink link, HybridWorldMirror mirror, GameLoop loop, SessionRegistry sessions, SceneService scene,
-    WorldData worldData, FunctionService functions, ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
+    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, GameLoop loop, SessionRegistry sessions, SceneService scene,
+    WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService,
+    ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
 {
     /// <summary>Events drained per session and tick (20 Hz): a burst of rAthena packets cannot stall the loop.</summary>
     public const int MaxEventsPerTick = 256;
@@ -23,6 +24,8 @@ public sealed partial class HybridSync(
     {
         if (!link.Enabled) return;
         functions.HybridMode = true;
+        combatService.Hybrid = combat;
+        characterService.HybridVitals = combat.GetVitals;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
         scene.HybridPortalTouched = OnPortalTouched;
         scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
@@ -51,31 +54,67 @@ public sealed partial class HybridSync(
         }
     }
 
+    /// <summary>What one tick's events did to the player itself, for <see cref="HybridCombat.PublishAsync"/>.</summary>
+    private sealed class SelfChange
+    {
+        public RathenaChar? Warp;
+        public bool WarpPending, Vitals, Maxima;
+        public HybridLifeChange Life;
+    }
+
+    /// <summary>
+    /// The tick's events in queue order. Whether a warp (0x0091) is among them is known first: a respawn heals (0x00B0)
+    /// and warps in one go (pc_respawn), and the player must be alive before the warp enters the next scene. The batch
+    /// (units and combat) goes first, then the player's own HP and life state, then the warp.
+    /// </summary>
     private void Drain(GameSession session, string account, RathenaPlayer player)
     {
+        var events = new List<RathenaEvent>();
+        for (int i = 0; i < MaxEventsPerTick && player.TryDequeueEvent(out var ev); i++) events.Add(ev);
         var batch = new HybridTickBatch();
-        RathenaChar? warp = null;
-        for (int i = 0; i < MaxEventsPerTick && player.TryDequeueEvent(out var ev); i++)
-        {
-            switch (ev)
-            {
-                case PlayerWarpedEvent w:
-                    // what the client shows of the old map leaves; the new map's units follow in this same queue
-                    mirror.Forget(session, batch);
-                    warp = w.Character; // several warps in one tick: the last one wins
-                    break;
-                case PlayerDisconnectedEvent d:
-                    mirror.Forget(session, batch);
-                    LogDisconnected(log, account, d.Reason);
-                    break;
-                default:
-                    mirror.Apply(session, ev, batch);
-                    break;
-            }
-        }
+        var self = new SelfChange { WarpPending = events.Exists(static e => e is PlayerWarpedEvent) };
+        foreach (var ev in events) Dispatch(session, account, player, ev, batch, self);
         mirror.TickMovementCompletion(session, batch);
+        mirror.TickCorpses(session, batch);
         if (!batch.IsEmpty) loop.PostOwned(session, () => mirror.SendBatchAsync(session, batch), "hybrid aoi");
-        if (warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
+        if (self.Vitals || self.Life != HybridLifeChange.None)
+            loop.PostOwned(session, () => combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
+        if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
+    }
+
+    private void Dispatch(GameSession session, string account, RathenaPlayer player, RathenaEvent ev, HybridTickBatch batch, SelfChange self)
+    {
+        uint me = player.Character.AccountId;
+        switch (ev)
+        {
+            case PlayerWarpedEvent w:
+                // what the client shows of the old map leaves; the new map's units follow in this same queue
+                mirror.Forget(session, batch);
+                self.Warp = w.Character; // several warps in one tick: the last one wins
+                break;
+            case PlayerDisconnectedEvent d:
+                mirror.Forget(session, batch);
+                combat.Clear(account);
+                LogDisconnected(log, account, d.Reason);
+                break;
+            case ActionPerformedEvent act: combat.ApplyAction(session, account, player, act, batch); break;
+            case MonsterHpUpdatedEvent hp: combat.ApplyMonsterHp(session, account, hp, batch); break;
+            case AttackFailedDistanceEvent far: combat.ApplyAttackRangeFail(session, far); break;
+            case PlayerVitalsChangedEvent par:
+                self.Vitals = true;
+                self.Maxima |= par.VarId is RathenaEvents.SpMaxHp or RathenaEvents.SpMaxSp;
+                Merge(self, combat.ApplyVitals(session, account, player, par, self.WarpPending));
+                break;
+            case UnitResurrectedEvent res: Merge(self, combat.ApplyResurrected(session, account, player, res, self.WarpPending)); break;
+            case UnitVanishedEvent { VanishType: 1 } v when v.Aid == me: Merge(self, combat.ApplySelfDied(session, account, player)); break;
+            default: mirror.Apply(session, ev, batch); break;
+        }
+    }
+
+    /// <summary>A later life change of the same tick wins (dead then revived in one tick publishes the revive).</summary>
+    private static void Merge(SelfChange self, HybridLifeChange life)
+    {
+        if (life != HybridLifeChange.None) self.Life = life;
     }
 
     /// <summary>
@@ -105,6 +144,7 @@ public sealed partial class HybridSync(
     private void CleanupAccount(string account)
     {
         mirror.Clear(account);
+        combat.Clear(account);
         _pendingWarps.Remove(account);
     }
 
@@ -149,6 +189,7 @@ public sealed partial class HybridSync(
         if (s.Account is not { } account) return;
         if (_pendingWarps.Remove(account, out var pending)) await ApplyWarpAsync(s, pending);
         await mirror.FlushSnapshotAsync(s); // units that came before 30005 SceneLoaded
+        await combat.OnSceneLoadedAsync(s);
     }
 
     private Task OnSceneResyncAsync(GameSession s) => mirror.FlushSnapshotAsync(s);

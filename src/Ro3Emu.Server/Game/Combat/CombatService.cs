@@ -115,8 +115,9 @@ public sealed partial class CombatService : IGameTicker
         public Dictionary<(long Target, bool White, int Tag), bool> SkillSelection { get; } = [];
     }
 
-    public Task CastAsync(GameSession s, CastSkillReq request) => Casting.CastAsync(s, request);
-    public Task InterruptAsync(GameSession s, SkillInterruptReq? req = null) => Casting.InterruptAsync(s, req);
+    public IHybridCombat? Hybrid { get; set; } // hybrid mode's combat (Rathena.HybridCombat) while the rAthena link is on
+    public async Task CastAsync(GameSession s, CastSkillReq request) { if (Hybrid is { } h && await h.TryCastAsync(s, request)) return; await Casting.CastAsync(s, request); }
+    public async Task InterruptAsync(GameSession s, SkillInterruptReq? req = null) { if (Hybrid is { } h && await h.TryInterruptAsync(s, req)) return; await Casting.InterruptAsync(s, req); }
     internal Task RefuseCastAsync(GameSession s, CastSkillReq req, int error, long parameter) => Casting.RefuseCastAsync(s, req, error, parameter);
     internal static bool CastYields(long interruptedType, bool sameSkill, long elapsedMs, int? interruptOffsetMs) =>
         SkillCastingService.CastYields(interruptedType, sameSkill, elapsedMs, interruptOffsetMs);
@@ -146,7 +147,7 @@ public sealed partial class CombatService : IGameTicker
     internal Task BreakForbiddenCastAsync(GameSession s) => Casting.BreakForbiddenCastAsync(s);
     internal Task CancelCastAsync(GameSession s, SkillInterruptedInfo.Types.SkillInterruptType cause) => Casting.CancelCastAsync(s, cause);
     internal void CastOnNextWalk(GameSession s, int row) => Casting.CastOnNextWalk(s, row);
-    internal void PlayerWalked(GameSession s, WalkReq walk) => Casting.PlayerWalked(s, walk);
+    internal void PlayerWalked(GameSession s, WalkReq walk) { Hybrid?.OnWalked(s, walk); Casting.PlayerWalked(s, walk); }
     public void PlayerMoved(GameSession s) => Casting.PlayerMoved(s);
     public JsonElement? EffectiveSkillRow(GameSession session, int requestedRowId) => Casting.EffectiveSkillRow(session, requestedRowId);
     internal JsonElement? ModeRow(GameSession session, int group, int level) => Casting.ModeRow(session, group, level);
@@ -553,7 +554,7 @@ public sealed partial class CombatService : IGameTicker
 
     public void Lock(GameSession s, LockEnemyReq req)
     {
-        s.Combat.LockTarget = req.EnemyId;
+        s.Combat.LockTarget = req.EnemyId; Hybrid?.OnLock(s, req.EnemyId);
         _log.LogDebug("{Name} locks {Target}", s.Role?.Name, req.EnemyId);
     }
 
@@ -1248,7 +1249,7 @@ public sealed partial class CombatService : IGameTicker
     /// </summary>
     internal async Task RegenAsync(GameSession s)
     {
-        if (s.Role == null || s.Progress == null) return;
+        if (s.Role == null || s.Progress == null || Hybrid?.OwnsCombat(s) == true) return;
         using var held = await CharacterService.Lock(s);
         if (s.Role == null || s.Progress == null || s.Dead || Now < s.NoRegenUntilMs) return;
         if (s.CurrentHp == null && s.CurrentSp == null) return; // unset = full (CharacterService.Stats): nothing to restore

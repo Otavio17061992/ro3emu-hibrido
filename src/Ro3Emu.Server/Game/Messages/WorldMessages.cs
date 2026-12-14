@@ -35,6 +35,7 @@ public sealed class WorldMessages(
     /// </summary>
     private async Task ReliveAsync(GameSession session, EntityReliveReq req)
     {
+        if (combat.Hybrid is { } hybrid && await hybrid.TryReviveAsync(session, req)) return; // rAthena respawns (Rathena.HybridCombat)
         if (session.Owners is not { } owners) { await ReliveCoreAsync(session, req); return; }
         if (session.Role is not { } role) return;
         bool revived = false;

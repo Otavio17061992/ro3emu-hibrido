@@ -135,9 +135,16 @@ public sealed partial class CharacterStatsService(CharacterService character, Ga
         return sheet;
     }
 
-    /// <summary>HP and SP (2000/2001) are the session's current values within the sheet's maxima; unset means full.</summary>
-    private static void ApplyHpSp(GameSession session, StatSheet sheet)
+    /// <summary>HP and SP (2000/2001) are the session's current values within the sheet's maxima; unset means full. In hybrid
+    /// mode rAthena's HP, SP and their maxima (<see cref="CharacterService.HybridVitals"/>) replace RO3's.</summary>
+    private void ApplyHpSp(GameSession session, StatSheet sheet)
     {
+        if (character.HybridVitals?.Invoke(session) is { } v)
+        {
+            (sheet[MaxHp], sheet.Base[MaxHp], sheet[MaxSp], sheet.Base[MaxSp]) = (v.MaxHp, v.MaxHp, v.MaxSp, v.MaxSp);
+            (sheet[Hp], sheet[Sp]) = (Math.Clamp(v.Hp, 0, v.MaxHp), Math.Clamp(v.Sp, 0, v.MaxSp));
+            return;
+        }
         long maxHp = sheet[MaxHp], maxSp = sheet[MaxSp];
         sheet[Hp] = Math.Clamp(session.CurrentHp ?? maxHp, 0, maxHp);
         sheet[Sp] = Math.Clamp(session.CurrentSp ?? maxSp, 0, maxSp);

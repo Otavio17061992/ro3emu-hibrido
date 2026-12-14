@@ -118,6 +118,7 @@ public sealed partial class WorldCoreService
     /// <summary>Map-owned item revive is separate from the ordinary return-to-resurrection-point request.</summary>
     public async Task ItemReviveAsync(GameSession s)
     {
+        if (_combat.Hybrid?.OwnsCombat(s) == true) { await s.SendGameAsync(ReliveItem, new EntityReliveCostItemResp { Result = ErrorCodes.FeatureUnavailable }); return; }
         int error = !s.Dead ? ErrorCodes.TargetAlive : !Ready(s) ? ErrorCodes.SwitchingScenes : _dungeons.ExternalReviveError(s);
         int item = 0; long count = 0;
         if (_data.Row("MapConfig", s.SceneEntry) is { } map && map.TryGetProperty("_kItemRevive", out var cost)

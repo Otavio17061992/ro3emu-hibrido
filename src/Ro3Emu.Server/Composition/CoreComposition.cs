@@ -59,6 +59,7 @@ internal static partial class CoreComposition
         services.AddSingleton<Rathena.RathenaLink>(); // hybrid: rAthena owns accounts and positions
         services.AddSingleton(sp => Rathena.HybridModelMap.Load(options.DataDir, sp.GetRequiredService<ILogger<Rathena.HybridModelMap>>()));
         services.AddSingleton<Rathena.HybridWorldMirror>();
+        services.AddSingleton<Rathena.HybridCombat>();
         services.AddSingleton<Rathena.HybridSync>();
         services.AddSingleton<IStartupInitializer>(sp => sp.GetRequiredService<Rathena.HybridSync>());
         services.AddSingleton<RoleStore>();
