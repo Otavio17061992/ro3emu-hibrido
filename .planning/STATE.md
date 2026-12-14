@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: RO1 Gameplay Hybrid (prt_fild08 & Core Loop)
-status: phase_complete
-stopped_at: Phase 1 complete (5/5 plans, 1839/1839 tests passing); ready for live smoke test and Phase 2 planning
-last_updated: "2026-12-13T20:23:00-03:00"
+status: awaiting_claude_handoff
+stopped_at: Phase 2 planned and verified (3 plans: 02-01 & 02-02 Claude, 02-03 Gemini); handoff ready for Claude
+last_updated: "2026-12-13T22:10:00-03:00"
 progress:
   total_phases: 6
   completed_phases: 1
-  total_plans: 5
+  total_plans: 8
   completed_plans: 5
 ---
 
@@ -19,33 +19,30 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-13)
 
 **Core value:** Authentic RO1 pre-renewal gameplay driven by rAthena, rendered live in RO3's 3D client.
-**Current focus:** Phase 1 complete — live smoke test in Prontera / `prt_fild08`, then Phase 2 (RO1 Combat)
+**Current focus:** Phase 2 — RO1 Combat (`COMB-01`, `COMB-02`, `COMB-03`)
 **AI work split:** `docs/hybrid/DIVISAO-IA.md` (Gemini default, Claude specialist via `.planning/handoffs/`)
 
 ## Current Position
 
-Phase: 1 of 6 COMPLETE (`01-01`..`01-05` all done)
-Plans: 5 of 5 completed in Phase 1
-Status: Automated verification passed (**1,839 passed, 0 failed**, 0 warnings); pending manual visual smoke test in game + Phase 2 planning
-Last activity: 2026-12-13 — Completed Plans `01-04` (`0bc199a`) and `01-05` (`FakeRathenaServer` + `RathenaProtocolTests` + `HybridBridgeTests`)
+Phase: 2 of 6 (RO1 Combat)
+Plans: 3 created (`02-01`..`02-03`), 0 completed
+Status: Planned & verified (PASS) — awaiting Claude execution of `02-01` and `02-02`
+Last activity: 2026-12-13 — Claude fixed Prontera south portal & F1 Hide-HUD (`5bc40d4`, `186c173`); Gemini researched, planned, and verified Phase 2
 
-Progress: [██████████] 100% (Phase 1)
+Progress: [██░░░░░░░░] 17% (1 of 6 phases complete)
 
-## Phase 1 Summary (5/5 Complete)
+## Phase 2 Execution Order (Gemini ↔ Claude Split)
 
-| Plan | Wave | Executor | Commit | Requirements |
-|------|------|----------|--------|--------------|
-| `01-02-PLAN.md` | 1 | **gemini** | `08b2f9f` | `UNIT-04` |
-| `01-01-PLAN.md` | 1 | **claude** | `d8da8c6` | `BRDG-01`, `UNIT-01` |
-| `01-03-PLAN.md` | 2 | **claude** | `a3261b9` | `BRDG-02`, `BRDG-03`, `UNIT-02` |
-| `01-04-PLAN.md` | 3 | **gemini** | `0bc199a` | `UNIT-03`, `BRDG-03` |
-| `01-05-PLAN.md` | 4 | **gemini** | *(this commit)* | `BRDG-04` + full regression |
+| Plan | Wave | Executor | Scope | Status |
+|------|------|----------|-------|--------|
+| `02-01-PLAN.md` | 1 | **claude** | rAthena `PACKETVER 20200401` combat packets (`0x0437`/`0x08C8`/`0x0977`/`0x00B0`/`0x00B2`/`0x00B3`/`0x0148`/`0x0139`/`0x013A`), `RathenaEvents` combat constants/records, `Attack()`/`Respawn()` + `AttackHoldMs` on `TimeProvider` | Pending (handoff) |
+| `02-02-PLAN.md` | 2 | **claude** | `IHybridCombat` + `HybridCombat.cs`, `HybridWorldMirror` HP/death/corpse sync, `HybridSync` tick dispatch & same-tick revive+warp `PendingReviveClear`, thin `CombatService.Hybrid` / `WorldCoreService.Revive` / `CharacterStatsService` hooks | Pending (handoff) |
+| `02-03-PLAN.md` | 3 | **gemini** | `FakeRathenaServer` combat extensions + `RathenaProtocolTests` + `HybridCombatTests` + full `Category!=Slow` & `CodeShapeTests` verification | Waiting on `02-02` |
 
 ## Pending Handoffs
 
-- None (`2026-12-13-phase1-protocol-and-mirror.md` is `Status: feito`).
+- `.planning/handoffs/2026-12-13-phase2-ro1-combat.md` (`Status: pendente`) — Claude executes Plans `02-01` and `02-02`.
 
 ## Next Action
 
-1. **Manual visual smoke test:** Start rAthena (`C:\Ragnarok\2_Server`), `iniciar_servidor_hibrido.bat`, and `jogar_hibrido.bat`; verify Prontera NPCs and `prt_fild08` monsters (Poring, Lunatic, Fabre, Pupa, Drops) appear, walk, and vanish in 3D with zero native RO3 monsters.
-2. **Plan Phase 2 (RO1 Combat):** Run `/gsd-plan-phase 2` with Gemini once smoke test looks good (or right away).
+User opens Claude Code and executes `.planning/handoffs/2026-12-13-phase2-ro1-combat.md`. Once Claude finishes and marks `Status: feito`, Gemini executes Plan `02-03` to add automated loopback combat tests and close Phase 2.
