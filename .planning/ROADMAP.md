@@ -8,7 +8,7 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 
 - [x] **Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)** — Harden the rAthena TCP/GameLoop bridge, suppress native RO3 field entities on hybrid maps, and mirror rAthena monsters and NPCs into 3D with RO1→RO3 model mappings.
 - [x] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
-- [ ] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
+- [x] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
 - [ ] **Phase 4: RO1 Items & Drops** — Render and pick up rAthena floor drops, sync RO1 inventory/weight/zeny, and use RO1 potions/consumables.
 - [ ] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
 - [ ] **Phase 6: RO1 Skills** — Sync RO1 skill trees and execute targeted/ground skills from the RO1 top hotbar using rAthena rules and visual feedback.
@@ -69,7 +69,7 @@ Plans:
 Plans:
 - [x] 03-01-PLAN.md — rAthena `PACKETVER 20200401` progression protocol (`0x00BD`/`0x00BE`/`0x00BC`/`0x0141`/`0x0ACB`/`0x019B`/`0x00BB`, `CHARACTER_INFO` `JobLevel`, `Sp*` constants, 6 immutable events, `RaiseStat`, and 7 pure parsers) (`**Executor:** claude`)
 - [x] 03-02-PLAN.md — `Ro1StatRules`, `IHybridProgression`, `HybridProgression` (`5066`/`5067`/`31008`/`31048`/`31322` coalesced sync, `31500`/`31501`/`31504` RO1 rules, `CharacterStatsService.Sheet` isolation), `HybridSync` & `CoreComposition` wiring (`**Executor:** claude`)
-- [ ] 03-03-PLAN.md — `FakeRathenaServer` progression extensions (`0x00BB` capture & packet builders), `RathenaProtocolTests` parser/`Ro1StatRules` tests, `HybridProgressionTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
+- [x] 03-03-PLAN.md — `FakeRathenaServer` progression extensions (`0x00BB` capture & packet builders), `RathenaProtocolTests` parser/`Ro1StatRules` tests, `HybridProgressionTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
 
 ### Phase 4: RO1 Items & Drops
 **Goal**: Complete the `prt_fild08` hunting loop: see monster drops on the ground, pick them up into the RO3 bag, see RO1 weight/zeny, and drink RO1 potions to recover HP/SP.
@@ -115,7 +115,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
-| 3. RO1 Progression | 2/3 | In progress (03-03 pending) | - |
+| 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
 | 6. RO1 Skills | 0/0 | Not started | - |

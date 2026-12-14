@@ -28,8 +28,8 @@
 
 ### Phase 3: RO1 Progression
 
-- [ ] **PROG-01**: Parse rAthena character status/EXP/parameter packets (`0x00BD`, `0x00B0`, `0x00B1`, `0x0ACB`, `0x00BE`) and mirror Base/Job level, Base/Job EXP, HP/MaxHP, SP/MaxSP, and status points into RO3 (`5066`, `5067`, `31008`, `31048`).
-- [ ] **PROG-02**: Bridge RO3 attribute point allocation (`31500` `AllocateAttrPoints`) to rAthena (`CZ_STATUS_CHANGE` `0x00BB`) with RO1 cap (99) and RO1 point costs, preventing native `CharacterStatsService` from overwriting rAthena's authoritative values.
+- [x] **PROG-01**: Parse rAthena character status/EXP/parameter packets (`0x00BD`, `0x00B0`, `0x00B1`, `0x0ACB`, `0x00BE`) and mirror Base/Job level, Base/Job EXP, HP/MaxHP, SP/MaxSP, and status points into RO3 (`5066`, `5067`, `31008`, `31048`).
+- [x] **PROG-02**: Bridge RO3 attribute point allocation (`31500` `AllocateAttrPoints`) to rAthena (`CZ_STATUS_CHANGE` `0x00BB`) with RO1 cap (99) and RO1 point costs, preventing native `CharacterStatsService` from overwriting rAthena's authoritative values.
 
 ### Phase 4: RO1 Items & Drops
 
@@ -63,8 +63,8 @@
 | COMB-01 | Phase 2 | Claude (RO1 `0x0437` + combat hook) | Complete (02-01, 02-02, 02-03) |
 | COMB-02 | Phase 2 | Claude (RO1 `0x08C8`/`0x0977` → RO3 `31100`/`31101`) | Complete (02-01, 02-02, 02-03) |
 | COMB-03 | Phase 2 | Claude + Gemini (tests) | Complete (02-01, 02-02, 02-03) |
-| PROG-01 | Phase 3 | Claude (packet/sync contract) + Gemini (wiring/tests) | Pending |
-| PROG-02 | Phase 3 | Claude + Gemini | Pending |
+| PROG-01 | Phase 3 | Claude (packet/sync contract) + Gemini (wiring/tests) | Complete (03-01, 03-02, 03-03) |
+| PROG-02 | Phase 3 | Claude + Gemini | Complete (03-01, 03-02, 03-03) |
 | ITEM-01 | Phase 4 | Claude (ground-drop visual/click design + packets) | Pending |
 | ITEM-02 | Phase 4 | Claude (inventory packets) + Gemini (item mapping table) | Pending |
 | ITEM-03 | Phase 4 | Gemini / Claude | Pending |
