@@ -93,3 +93,11 @@ O personagem às vezes ia até o monstro e não atacava. A trava de 600 ms deixa
 A trava agora é ligada ao alvo, sem tempo:
 - Durante o ataque contínuo, "parei" nunca vai ao rAthena, nem andar a até 4 células do monstro.
 - Só andar para longe cancela o ataque.
+
+### Segunda correção: o boneco chegava ao monstro e ficava parado
+
+Causa: em `unit.cpp` `unit_attack_timer_sub`, quando o jogador está fora do alcance, o rAthena não anda até o alvo. Ele envia `0x0139` (`clif_movetoattack`) e deixa o cliente andar.
+
+Correção: agora `RathenaPlayer.ChaseTarget` faz o papel do cliente do RO1. Ao receber `0x0139` do alvo atacado, envia `0x035F` até a célula do alvo e repete `0x0437`; o `unit_attack` guarda isso como step action e ataca quando chega ao alcance. As repetições têm um intervalo mínimo de 300 ms (`ChaseIntervalMs`).
+
+Para o `02-03`: o FakeRathenaServer ainda não registra o `0x0437` que recebe. O teste deve verificar que, depois de um `0x0139`, chegam `0x035F` (célula do alvo) e `0x0437`.

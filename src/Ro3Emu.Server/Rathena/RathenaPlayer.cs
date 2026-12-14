@@ -32,6 +32,7 @@ public sealed partial class RathenaPlayer : IDisposable
     private readonly TimeProvider _clock;
     private long _attackTarget; // AID of the continuous attack, 0 none
     private int _attackRadius;
+    private long _lastChaseMs;
 
     /// <summary>
     /// Cells the RO3 player must get away from where it arrived (login or warp) before a touch of its client's portal walks
@@ -59,6 +60,10 @@ public sealed partial class RathenaPlayer : IDisposable
     /// sent, which ends the attack as in RO1. (inferred)
     /// </summary>
     internal const int AttackChaseCells = 4;
+
+    /// <summary>Shortest gap between two chases of the same attack (<see cref="ChaseTarget"/>), so an unreachable target
+    /// cannot make rAthena and the bridge answer each other in a loop. (inferred)</summary>
+    internal const long ChaseIntervalMs = 300;
 
     public RathenaChar Character { get => _character; private set => _character = value; }
     public bool Alive => _alive;
@@ -495,9 +500,32 @@ public sealed partial class RathenaPlayer : IDisposable
                 Enqueue(new UnitResurrectedEvent(Pkt.U32(d, 2), Pkt.I16(d, 6)));
                 break;
             case 0x0139 when d.Length >= 16: // ZC_ATTACK_FAILURE_FOR_DISTANCE
-                Enqueue(new AttackFailedDistanceEvent(Pkt.U32(d, 2), Pkt.I16(d, 6), Pkt.I16(d, 8), Pkt.I16(d, 10), Pkt.I16(d, 12), Pkt.I16(d, 14)));
+                var far = new AttackFailedDistanceEvent(Pkt.U32(d, 2), Pkt.I16(d, 6), Pkt.I16(d, 8), Pkt.I16(d, 10), Pkt.I16(d, 12), Pkt.I16(d, 14));
+                ChaseTarget(far.TargetAid, far.TargetX, far.TargetY);
+                Enqueue(far);
                 break;
         }
+    }
+
+    /// <summary>
+    /// rAthena does not walk a player to its target: unit_attack_timer_sub answers an attack out of reach with
+    /// ZC_ATTACK_FAILURE_FOR_DISTANCE 0x0139 (clif_movetoattack) and leaves the walk to the client. As the RO1 client
+    /// does, walk toward the target's cell (0x035F) and ask again (0x0437): unit_attack keeps an attack requested while
+    /// walking as a step action and swings once in range. Only for the running continuous attack.
+    /// </summary>
+    private void ChaseTarget(uint targetAid, int x, int y)
+    {
+        if (!Alive || (uint)Interlocked.Read(ref _attackTarget) != targetAid) return;
+        long now = NowMs;
+        if (now - Interlocked.Read(ref _lastChaseMs) < ChaseIntervalMs) return;
+        Interlocked.Exchange(ref _lastChaseMs, now);
+        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
+        Pkt.WritePos(mv, 2, x, y, 0);
+        Send(mv);
+        var act = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
+        Pkt.W32(act, 2, targetAid);
+        act[6] = RathenaEvents.ActAttackRepeat;
+        Send(act);
     }
 
     /// <summary>ZC_NOTIFY_ACT 0x08C8 (see <see cref="ActionPerformedEvent"/>), or null when short or another packet.</summary>

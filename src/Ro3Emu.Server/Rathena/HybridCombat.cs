@@ -207,7 +207,7 @@ public sealed partial class HybridCombat(
     public void ApplyMonsterHp(GameSession s, string account, MonsterHpUpdatedEvent ev, HybridTickBatch batch) =>
         mirror.UpdateMonsterHp(s, account, ev.Aid, ev.Hp, ev.MaxHp, batch);
 
-    /// <summary>ZC_ATTACK_FAILURE_FOR_DISTANCE 0x0139: rAthena could not reach the target (logged; rAthena keeps walking to it).</summary>
+    /// <summary>ZC_ATTACK_FAILURE_FOR_DISTANCE 0x0139: the target was out of reach; RathenaPlayer already walked toward it and asked again (logged).</summary>
     public void ApplyAttackRangeFail(GameSession s, AttackFailedDistanceEvent ev) =>
         LogOutOfRange(log, s.Role?.Name, ev.TargetAid, ev.TargetX, ev.TargetY, ev.PlayerX, ev.PlayerY, ev.AttackRange);
 
