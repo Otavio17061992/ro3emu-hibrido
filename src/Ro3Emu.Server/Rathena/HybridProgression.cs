@@ -101,14 +101,19 @@ public sealed partial class HybridProgression(
         return info;
     }
 
-    /// <summary>The single RO1 plan: rAthena's base STR..LUK, free points, and what the current values cost.</summary>
-    private static PlanBaseProperty BuildPlan(AccountProgressionState st) => ProjectPlan(st, st.BaseStats, 0);
+    /// <summary>
+    /// The single RO1 plan: rAthena's base STR..LUK and free points. The panel shows "remaining" as allAttrPoints less
+    /// what the values cost by RO3's own BasePointConfig, so the used points are priced that way (CharacterService.StatCost)
+    /// and allAttrPoints is rAthena's free points plus them: the panel then shows rAthena's free points (inferred from
+    /// the panel showing 605 for 69 free RO1 points while RO1 prices were sent).
+    /// </summary>
+    private PlanBaseProperty BuildPlan(AccountProgressionState st) => ProjectPlan(st, st.BaseStats, 0);
 
-    private static PlanBaseProperty ProjectPlan(AccountProgressionState st, int[] stats, int pendingCost)
+    private PlanBaseProperty ProjectPlan(AccountProgressionState st, int[] stats, int pendingCost)
     {
         var plan = new PlanBaseProperty
         {
-            AttrPoints = Math.Max(0, st.StatusPoints - pendingCost), UsedAttrPoints = Ro1StatRules.TotalSpent(stats),
+            AttrPoints = Math.Max(0, st.StatusPoints - pendingCost), UsedAttrPoints = stats.Sum(character.StatCost),
         };
         for (int i = 0; i < Ro1StatRules.StatCount; i++) plan.BaseProperty[Ro1StatRules.AttrStr + i] = stats[i];
         return plan;
