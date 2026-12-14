@@ -78,3 +78,9 @@ Commit `5bc40d4` (`Walk onto the RO1 warp on RO3 portal touch and map F1 to slot
 - Whitespace limpo nos arquivos alterados.
 
 **Falta:** teste ao vivo. Fechar o servidor e o jogo, abrir `iniciar_servidor_hibrido.bat` e `jogar_hibrido.bat` (que reaplica os hooks), andar até o portal sul e apertar F1.
+
+**Correção após o teste ao vivo (`186c173`):**
+- **Problema:** o portal ficava em vai-e-volta Prontera ↔ prt_fild08 a cada 1–2 s (`Player.log` 21:14–21:16).
+  - O RO1 põe quem chega ao lado do warp de destino: prontera 156,26 e prt_fild08 170,375.
+  - O RO3 tem o gatilho do portal exatamente nesse lugar.
+- **Correção:** depois de logar ou chegar por um warp, tocar no portal do RO3 só leva ao warp do RO1 quando o jogador já se afastou pelo menos 4 células do ponto de chegada.
