@@ -50,8 +50,8 @@ Plans:
 **Plans:** 3 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — rAthena `PACKETVER 20200401` combat protocol (`0x0437`/`0x08C8`/`0x0977`/`0x00B0`/`0x00B2`/`0x00B3`/`0x0148`/`0x0139`), immutable combat events, `Attack`/`Respawn`, `AttackHoldMs` guard, and pure parsers (`**Executor:** claude`)
-- [ ] 02-02-PLAN.md — `HybridCombat`, `HybridWorldMirror` HP/corpse-delay/batch extensions, `HybridSync` dispatch, `CoreComposition`, and ultra-thin `Game/` delegates (`**Executor:** claude`)
+- [x] 02-01-PLAN.md — rAthena `PACKETVER 20200401` combat protocol (`0x0437`/`0x08C8`/`0x0977`/`0x00B0`/`0x00B2`/`0x00B3`/`0x0148`/`0x0139`), immutable combat events, `Attack`/`Respawn`, `AttackHoldMs` guard, and pure parsers (`**Executor:** claude`)
+- [x] 02-02-PLAN.md — `HybridCombat`, `HybridWorldMirror` HP/corpse-delay/batch extensions, `HybridSync` dispatch, `CoreComposition`, and ultra-thin `Game/` delegates (`**Executor:** claude`)
 - [ ] 02-03-PLAN.md — `FakeRathenaServer` combat extensions, `RathenaProtocolTests` parser/hold tests, `HybridCombatTests` end-to-end suite, and full CI verification (`**Executor:** gemini`)
 
 ### Phase 3: RO1 Progression
@@ -109,7 +109,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | Complete | 2026-12-13 |
-| 2. RO1 Combat | 0/3 | Planned | - |
+| 2. RO1 Combat | 2/3 | In progress (02-03 with Gemini) | - |
 | 3. RO1 Progression | 0/0 | Not started | - |
 | 4. RO1 Items & Drops | 0/0 | Not started | - |
 | 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |

@@ -1,6 +1,6 @@
 # Handoff: Phase 2 — RO1 Combat (Packets, HybridCombat & Death/Respawn)
 
-Status: pendente
+Status: feito
 
 ## Fase e planos
 
@@ -59,3 +59,29 @@ Fazer o ataque normal do jogador nos monstros espelhados do rAthena (ex.: Poring
 4. `dotnet format whitespace` limpo nos arquivos alterados.
 5. `02-01-SUMMARY.md` e `02-02-SUMMARY.md` criados, `.planning/ROADMAP.md` e `.planning/STATE.md` atualizados (`2/3`), e este arquivo atualizado para `Status: feito` com hash dos commits + resumo curto do que foi confirmado no `clif.cpp`/`clif_shuffle.hpp` e qualquer detalhe de contrato relevante para o Gemini escrever `02-03`.
 6. Avisar o usuário: **"Pode voltar ao Gemini."** (o Gemini assumirá o Plano `02-03` com os testes automatizados de combate e validação final da Fase 2).
+
+## Resultado (Claude)
+
+- **Commits:**
+  - `25001c6`: plano `02-01`, protocolo.
+  - `95e5389`: plano `02-02`, HybridCombat e ganchos.
+  - Os resumos estão em `.planning/phases/02-ro1-combat/02-01-SUMMARY.md` e `02-02-SUMMARY.md`.
+- **Conferido no rAthena** (`defines_pre.hpp`: `PACKETVER 20200401` + `PRERE`):
+  - `clif_shuffle.hpp`: depois de 20180307 não há embaralhamento. `0x0437` é `clif_parse_ActionRequest` (7 B: alvo no offset 2, ação no 6) e `0x035F` é andar. A ação aceita é `0` (um golpe) ou `7` (`DMG_REPEAT`, contínuo).
+  - `packets.hpp`, `0x08C8`: 34 B, offsets iguais aos do plano, `div` em uint16. Errar o golpe chega como `DMG_NORMAL` com dano 0. `e_damage_type` vai de 0 a 14 (12 `DMG_TOUCH`, 14 `DMG_SPLASH_ENDURE`).
+  - `map.hpp`: `SP_HP 5`, `SP_MAXHP 6`, `SP_SP 7`, `SP_MAXSP 8`.
+  - **Morte:** `status_damage` chama `clif_clearunit_area(CLR_DEAD)`, que envia `0x0080` tipo 1 para AREA, incluindo o próprio jogador, junto com `0x00B0` HP 0.
+  - **Renascer:** `0x00B2` tipo 0 chama `pc_respawn`. Ele cura (`0x00B0` HP > 0) e depois teleporta com `pc_setpos` (`0x0091`).
+  - `0x0148` só vem quando o teleporte falha. `0x00B3` é da seleção de personagem, não do renascer.
+  - `0x0977` só é enviado com `monster_hp_bars_info` ligado.
+- **O que mudou em relação ao plano:**
+  - O `CombatService` já estava em 2.497 linhas, não 2.490. A interceptação do `31013` foi para `WorldMessages.ReliveAsync`, e a classe fechou em 2.500 de 2.500 (teste verde).
+  - Os vitais são aplicados na hora dentro do `Drain`, que devolve um `HybridLifeChange`. A publicação (`HybridCombat.PublishAsync`) é postada depois do batch e antes do warp.
+  - Ao renascer, a publicação é imediata quando o mapa não está carregando, e `PendingReviveClear` reenvia `30112 BDead=false` no `Scene.Loaded`. Assim o renascer no mesmo mapa, que não tem carregamento, também funciona.
+- **Verificação:**
+  - Build Release: 0 avisos de C#, 0 erros.
+  - CodeShape, HookOrder, RathenaProtocol e HybridBridge: 51/51.
+  - `Category!=Slow`: 1838 aprovados e 2 instáveis que passam quando rodados sozinhos.
+  - `dotnet format`: limpo.
+  - Ainda não foi testado ao vivo no jogo.
+- **Para o Gemini (`02-03`):** os contratos de teste estão em "Notes for 02-03" no `02-02-SUMMARY.md`.
