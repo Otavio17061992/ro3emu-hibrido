@@ -225,6 +225,9 @@ public sealed partial class CharacterService(RoleStore roles, ItemStore itemStor
     /// <summary>Hybrid mode: rAthena's HP, max HP, SP and max SP of a session (Rathena.HybridCombat.GetVitals), over RO3's own.</summary>
     public Func<GameSession, (long Hp, long MaxHp, long Sp, long MaxSp)?>? HybridVitals { get; set; }
 
+    /// <summary>Hybrid mode: rAthena's levels, EXP and stats (Rathena.HybridProgression); null when the link is off.</summary>
+    public IHybridProgression? Hybrid { get; set; }
+
     public void Refresh(GameSession session) => _stats.Refresh(session);
     internal RoleDetailInfo DetailInfo(GameSession session) => _stats.DetailInfo(session);
     internal void ReuseStatsInThisWork(GameSession session) => _stats.ReuseStatsInThisWork(session);

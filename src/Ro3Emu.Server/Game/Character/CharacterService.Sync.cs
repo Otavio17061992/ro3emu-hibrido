@@ -101,21 +101,24 @@ public sealed partial class CharacterService
     }
 
     /// <summary>5066: PlayerBasicInfo (id and career are mandatory); exp is the progress inside the level.</summary>
-    internal static RoleBaseInfo BuildBaseInfo(GameSession session)
+    internal RoleBaseInfo BuildBaseInfo(GameSession session)
     {
         var p = session.Progress!;
         var role = session.Role!;
-        return new RoleBaseInfo
+        var info = new RoleBaseInfo
         {
             Id = role.Id, Name = role.Name, Sex = role.Sex, Career = p.Career, Level = p.Level, JobLevel = p.JobLevel,
             Exp = p.Exp, JobExp = p.JobExp, CreateTime = role.CreateTime,
             CurPower = PowerService.Current(session), HistoryMaxPower = PowerService.History(session),
         };
+        Hybrid?.ApplyBaseInfo(session, info);
+        return info;
     }
 
     /// <summary>5067: all persisted stat-point plans, with the active plan sourced from RoleProgress.</summary>
     private BaseAttrInfo BuildAttr(GameSession session)
     {
+        if (Hybrid?.BuildAttr(session) is { } hybrid) return hybrid;
         var p = session.Progress!;
         var info = session.Profile.StatPlans.Info.Clone();
         info.AllAttrPoints = TotalPoints(p);

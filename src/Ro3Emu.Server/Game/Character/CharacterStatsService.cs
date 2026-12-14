@@ -102,6 +102,12 @@ public sealed partial class CharacterStatsService(CharacterService character, Ga
     /// <param name="fresh">A <see cref="Refresh"/>: always from the inputs, and kept as the memo in any work item.</param>
     private StatSheet Sheet(GameSession session, bool fresh, out bool readsHp)
     {
+        if (character.Hybrid?.BuildStats(session) is { } hybrid) // rAthena's status, never memoized
+        {
+            readsHp = false;
+            ApplyHpSp(session, hybrid);
+            return hybrid;
+        }
         var p = session.Progress!;
         long serial = character.WorkSerial?.Invoke() ?? -1;
         if (fresh) session.StatsMemo = null; // a refresh publishes what changed

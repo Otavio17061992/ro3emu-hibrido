@@ -189,6 +189,7 @@ public sealed partial class CharacterService
     /// <summary>31500: six absolute values in one saved plan; the active plan also changes combat stats.</summary>
     public async Task AllocateAsync(GameSession session, AllocateAttrPointReq req)
     {
+        if (Hybrid is { } hp && await hp.TryAllocateAsync(session, req)) return;
         using var _ = await LockAsync(session);
         var p = CloneProgress(session.Progress!);
         var plans = session.Profile.StatPlans.Info.Clone();
@@ -229,6 +230,7 @@ public sealed partial class CharacterService
     /// <summary>31501: reset the addressed plan; if selected, also refresh the role's effective stats.</summary>
     public async Task ResetStatsAsync(GameSession session, ResetAttrPointReq? req = null)
     {
+        if (Hybrid is { } hp && await hp.TryResetStatsAsync(session, req)) return;
         using var _ = await LockAsync(session);
         var p = CloneProgress(session.Progress!);
         var plans = session.Profile.StatPlans.Info.Clone();

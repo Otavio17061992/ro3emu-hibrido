@@ -77,6 +77,7 @@ public sealed partial class CharacterService
     /// <summary>31504 changes the active 5067 plan and derived stats; all plans share the earned point budget.</summary>
     public async Task ChangeStatPlanAsync(GameSession session, PlanAttrPointChangeReq req)
     {
+        if (Hybrid is { } hp && await hp.TryChangeStatPlanAsync(session, req)) return;
         using var gate = await LockAsync(session);
         var old = session.Profile.StatPlans.Info;
         int dest = req.DestPlanIndex;

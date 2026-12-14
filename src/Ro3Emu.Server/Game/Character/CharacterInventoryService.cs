@@ -71,7 +71,7 @@ public sealed partial class CharacterInventoryService(
     private Task SetHpSpAsync(GameSession session, long? hp, long? sp) => character.SetHpSpAsync(session, hp, sp);
     private Task ToSelfAndViewersAsync(GameSession session, uint msgId, IMessage body) => character.ToSelfAndViewersAsync(session, msgId, body);
     private static long[] EquipInfo(GameSession session) => CharacterStatsService.EquipInfo(session);
-    private static RoleBaseInfo BuildBaseInfo(GameSession session) => CharacterService.BuildBaseInfo(session);
+    private RoleBaseInfo BuildBaseInfo(GameSession session) => character.BuildBaseInfo(session);
     private DBEquipInfo BuildEquip(GameSession session) => character.BuildEquip(session);
     private DBItemsInfo BuildItems(GameSession session) => character.BuildItems(session);
     private static bool ResendItemsWholeIfNeeded(GameSession session, DBItemsInfo now) => CharacterService.ResendItemsWholeIfNeeded(session, now);

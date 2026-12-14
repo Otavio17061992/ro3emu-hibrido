@@ -10,7 +10,7 @@ namespace Ro3Emu.Server.Rathena;
 /// <see cref="RathenaLink.Ro3Walked"/> from RoleSessionService.WalkAsync. Nothing is subscribed when the link is off.
 /// </summary>
 public sealed partial class HybridSync(
-    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, GameLoop loop, SessionRegistry sessions, SceneService scene,
+    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, HybridProgression progression, GameLoop loop, SessionRegistry sessions, SceneService scene,
     WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService,
     ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
 {
@@ -26,6 +26,7 @@ public sealed partial class HybridSync(
         functions.HybridMode = true;
         combatService.Hybrid = combat;
         characterService.HybridVitals = combat.GetVitals;
+        characterService.Hybrid = progression;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
         scene.HybridPortalTouched = OnPortalTouched;
         scene.HybridSuppressesNativeSpawns = link.IsCalibratedScene;
@@ -81,6 +82,7 @@ public sealed partial class HybridSync(
         public RathenaChar? Warp;
         public bool WarpPending, Vitals, Maxima;
         public HybridLifeChange Life;
+        public HybridProgression.ProgressionChange Progression { get; } = new();
     }
 
     /// <summary>
@@ -101,6 +103,7 @@ public sealed partial class HybridSync(
         if (!batch.IsEmpty) loop.PostOwned(session, () => mirror.SendBatchAsync(session, batch), "hybrid aoi");
         if (self.Vitals || self.Life != HybridLifeChange.None)
             loop.PostOwned(session, () => combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
+        if (self.Progression.Any) loop.PostOwned(session, () => progression.PublishAsync(session, self.Progression), "hybrid progression");
         if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
     }
 
@@ -117,6 +120,7 @@ public sealed partial class HybridSync(
             case PlayerDisconnectedEvent d:
                 mirror.Forget(session, batch);
                 combat.Clear(account);
+                progression.Clear(account);
                 LogDisconnected(log, account, d.Reason);
                 break;
             case ActionPerformedEvent act: combat.ApplyAction(session, account, player, act, batch); break;
@@ -129,6 +133,12 @@ public sealed partial class HybridSync(
                 break;
             case UnitResurrectedEvent res: Merge(self, combat.ApplyResurrected(session, account, player, res, self.WarpPending)); break;
             case UnitVanishedEvent { VanishType: 1 } v when v.Aid == me: Merge(self, combat.ApplySelfDied(session, account, player)); break;
+            case FullStatusLoadedEvent full: progression.ApplyFullStatus(account, player, full, self.Progression); break;
+            case CoupleStatusChangedEvent couple: progression.ApplyCoupleStatus(account, player, couple, self.Progression); break;
+            case StatusUpgradeCostChangedEvent cost: progression.ApplyUpgradeCost(account, cost, self.Progression); break;
+            case StatusChangeAckEvent ack: progression.ApplyStatusAck(account, ack, self.Progression); break;
+            case StatParamChangedEvent stat: progression.ApplyStatParam(account, player, stat, self.Progression); break;
+            case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
             default: mirror.Apply(session, ev, batch); break;
         }
     }
@@ -167,6 +177,7 @@ public sealed partial class HybridSync(
     {
         mirror.Clear(account);
         combat.Clear(account);
+        progression.Clear(account);
         _pendingWarps.Remove(account);
     }
 
@@ -212,9 +223,14 @@ public sealed partial class HybridSync(
         if (_pendingWarps.Remove(account, out var pending)) await ApplyWarpAsync(s, pending);
         await mirror.FlushSnapshotAsync(s); // units that came before 30005 SceneLoaded
         await combat.OnSceneLoadedAsync(s);
+        await progression.OnSceneLoadedAsync(s);
     }
 
-    private Task OnSceneResyncAsync(GameSession s) => mirror.FlushSnapshotAsync(s);
+    private async Task OnSceneResyncAsync(GameSession s)
+    {
+        await mirror.FlushSnapshotAsync(s);
+        await progression.OnSceneResyncAsync(s);
+    }
 
     /// <summary>
     /// Only the departed scene's units go. On an rAthena warp (0x0091) the reader answers 0x007D at once and rAthena sends
