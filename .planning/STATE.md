@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: RO1 Gameplay Hybrid (prt_fild08 & Core Loop)
-status: planning_phase_3
-stopped_at: Phase 2 complete (3/3 plans, 1867/1867 tests verified); researching & planning Phase 3 (RO1 Progression)
-last_updated: "2026-12-14T00:42:00-03:00"
+status: awaiting_claude_handoff
+stopped_at: Phase 3 planned and verified (0 blockers; 03-01 & 03-02 Claude, 03-03 Gemini); handoff ready for Claude
+last_updated: "2026-12-14T01:05:00-03:00"
 progress:
   total_phases: 6
   completed_phases: 2
-  total_plans: 8
+  total_plans: 11
   completed_plans: 8
 ---
 
@@ -24,17 +24,25 @@ See: `.planning/PROJECT.md` (updated 2026-12-13)
 
 ## Current Position
 
-Phase: 2 of 6 COMPLETE (`02-01`..`02-03` done); transitioning to Phase 3 (RO1 Progression)
-Plans: 8 of 8 completed across Phases 1–2
-Status: Phase 2 closed cleanly — Phase 3 research in progress
-Last activity: 2026-12-14 — Completed Plan `02-03` (`FakeRathenaServer` combat extensions + `RathenaProtocolTests` + `HybridCombatTests`)
+Phase: 3 of 6 (RO1 Progression)
+Plans: 3 created (`03-01`..`03-03`), 0 completed
+Status: Planned & verified (0 blockers) — awaiting Claude execution of `03-01` and `03-02`
+Last activity: 2026-12-14 — Closed Phase 2 (`fa2461f`), researched & planned Phase 3 (`03-RESEARCH.md`, `03-01`..`03-03`)
 
 Progress: [███░░░░░░░] 33% (2 of 6 phases complete)
 
+## Phase 3 Execution Order (Gemini ↔ Claude Split)
+
+| Plan | Wave | Executor | Scope | Status |
+|------|------|----------|-------|--------|
+| `03-01-PLAN.md` | 1 | **claude** | rAthena `PACKETVER 20200401` progression packets (`0x00BD`/`0x00B0`/`0x00B1`/`0x0ACB`/`0x00BE`/`0x00BB`/`0x00BC`/`0x0141`/`0x019B` + `JobLevel` from `0x099D`), `CA1707`-clean `Sp*` constants, 6 events, `RaiseStat`, 7 pure parsers | Pending (handoff) |
+| `03-02-PLAN.md` | 2 | **claude** | `Ro1StatRules`, `IHybridProgression`, `HybridProgression`, `HybridSync` (12 deps, gated on `link.Enabled`), thin `CharacterService.Hybrid` & `CharacterStatsService.Sheet` hooks preserving Phase 2 `HybridCombat.GetVitals`, `5066`/`5067`/`31008`/`31322`/`31500`/`31501`/`31504` | Pending (handoff) |
+| `03-03-PLAN.md` | 3 | **gemini** | `FakeRathenaServer` progression extensions + `RathenaProtocolTests` + `HybridProgressionTests` + full `Category!=Slow` & `CodeShapeTests` verification | Waiting on `03-02` |
+
 ## Pending Handoffs
 
-- None yet for Phase 3 (`2026-12-13-phase2-ro1-combat.md` is `Status: feito`).
+- `.planning/handoffs/2026-12-14-phase3-ro1-progression.md` (`Status: pendente`) — Claude executes Plans `03-01` and `03-02`.
 
 ## Next Action
 
-Finish Phase 3 research & planning (`03-RESEARCH.md`, `03-01-PLAN.md`..), verify with `gsd-plan-checker`, and prepare the next handoff for Claude.
+User opens Claude Code and executes `.planning/handoffs/2026-12-14-phase3-ro1-progression.md`. Once Claude finishes and marks `Status: feito`, Gemini executes Plan `03-03` to add automated loopback progression tests and close Phase 3.
