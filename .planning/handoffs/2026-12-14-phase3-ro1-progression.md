@@ -1,6 +1,6 @@
 # Handoff: Phase 3 — RO1 Progression (Packets, HybridProgression & Stat Allocation)
 
-Status: pendente
+Status: feito
 
 ## Fase e planos
 
@@ -68,3 +68,78 @@ Espelhar a progressão autoritativa do rAthena (nível Base/Job, EXP Base/Job, p
 4. `dotnet format whitespace` limpo nos arquivos alterados.
 5. `03-01-SUMMARY.md` e `03-02-SUMMARY.md` criados (incluindo seção "Notes for 03-03" com assinaturas/contratos exatos para o Gemini escrever `03-03`), `.planning/ROADMAP.md` e `.planning/STATE.md` atualizados (`2/3`), e este arquivo atualizado para `Status: feito` com hash dos commits + o que foi confirmado em `C:\Ragnarok\2_Server\src\`.
 6. Avisar o usuário: **"Pode voltar ao Gemini."** (o Gemini assumirá o Plano `03-03` com os testes automatizados de progressão e validação final da Fase 3).
+# Handoff: Phase 3 — RO1 Progression (EXP, Levels, Stats & Alt+A Allocation)
+
+Status: feito
+
+## Fase e planos
+
+- **Fase:** Phase 3 — RO1 Progression (`PROG-01`, `PROG-02`)
+- **Planos (`**Executor:** claude`):**
+  1. `.planning/phases/03-ro1-progression/03-01-PLAN.md` (Wave 1: pacotes rAthena `PACKETVER 20200401`, `JobLevel` do `0x099D`, `RathenaEvents`, `RaiseStat` `0x00BB` e 7 parsers puros)
+  2. `.planning/phases/03-ro1-progression/03-02-PLAN.md` (Wave 2: `Ro1StatRules`, `IHybridProgression`, `HybridProgression`, `HybridSync` e hooks finos em `CharacterService` / `CharacterStatsService`)
+- **Pesquisa de apoio:** `.planning/phases/03-ro1-progression/03-RESEARCH.md`
+
+## Objetivo
+
+Sincronizar a progressão autoritativa do rAthena (nível base/classe, EXP base/classe, atributos primários STR..LUK + bônus, pontos livres e atributos derivados ATK/MATK/DEF/MDEF/HIT/FLEE/CRIT/ASPD) com a interface do RO3 (`5066`, `5067`, `31008`, `31048`, `31322`) sem que o `StatCalculator`/`StatsMemo` ou o `RoleProgress` do SQLite sobrescrevam o rAthena, preservando 100% os vitais da Fase 2 (`HybridCombat.GetVitals`). E interceptar `31500` (`Alt+A`) validando teto 99, proibição de redução e custo pré-renewal do RO1 (`floor((v-1)/10)+2`) antes de encaminhar `0x00BB` ao rAthena (além de recusar `31501` e `31504` com `FeatureUnavailable`).
+
+## O que já foi feito
+
+- Fase 1 (5/5) e Fase 2 (3/3, `fa2461f`) concluídas e verificadas (1.867/1.867 testes verificados, 78/78 nas suítes híbridas e ratchets).
+- Pesquisa e planejamento da Fase 3 verificados (**0 blockers** no `gsd-plan-checker`, warnings aplicados) — hash do último commit: **`b156ecc`** (`Plan phase 3 RO1 progression`).
+
+## Pontos críticos já verificados nos planos (não regredir)
+
+1. **Verificações no rAthena (`C:\Ragnarok\2_Server\src\`):** confirmar suposições A1–A4 no início do `03-01` (`enum _sp` em `map.hpp`, offset real de `joblevel` no `CHARACTER_INFO` `0x099D`, tratamento de `amount` em `clif_parse_StatusUp` no `clif.cpp`, e IDs de efeito de level-up no `0x019B`).
+2. **Coexistência com a Fase 2:** manter `PlayerVitalsChangedEvent` (`SpHp`/`SpMaxHp`/`SpSp`/`SpMaxSp`), `TryParseParChangePacket`, `CharacterService.HybridVitals` e `CharacterStatsService.ApplyHpSp` 100% intactos; `RathenaChar(..., int JobLevel = 1)` com valor padrão para não quebrar testes existentes.
+3. **`0x0141` (`ZC_COUPLESTATUS`):** `statusType` é `uint32` no offset 2 (14 B total), não `uint16`. `0x00BD` NÃO limpa `BonusStats[0..5]` já recebidos via `0x0141`.
+4. **Barra de EXP (`5066`) vs floats (`31322`):** `5066` escala EXP proporcionalmente ao `BaseExpNeed`/`JobExpNeed` do RO3 para a barra ficar correta; `31322` envia o ganho real não-escalado (`ItemId.BaseExp=100`, `ItemId.JobExp=101`, `RewardType={1}`) — e nunca dispara `31322` no snapshot inicial de login! Avaliar wraparound de level-up (`curLv > st.LastBaseExpLevel`) **antes** de `ev.Value > st.BaseExp`.
+5. **Reenvio forçado do `5067` (`BaseAttrSync`):** `AutoSync.Changes` retorna `null` quando o snapshot não mudou — chamar `s.Synced.Remove(CharacterService.BaseAttrSync)` antes de `character.SendStatPlanAsync(s)` em recusas de `31500` e em `0x00BC ok=0` (`ForceStatPlanResync`).
+6. **Ratchets & `HookOrderTests`:** `CharacterService` está em ~2.365/2.500 linhas (+~8 linhas); zero novas dependências em `Game/`; `HybridSync` fica em 12/14 deps (< 15) e só liga `characterService.Hybrid = progression;` dentro de `if (!link.Enabled) return;`; constantes sem underscores (`CA1707`) e logs via `[LoggerMessage]` (`CA1848`); `AttributeId.Speed` sempre `RoleSessionService.DefaultSpeed` (nunca `SP_SPEED` 150).
+7. **Segurança no Windows:** nunca encerrar processos do usuário (`Ro3Emu.Server` pode estar aberto); compilar com `-o obj/verify-03-01` / `-o obj/verify-03-02` se o exe estiver travado.
+
+## Arquivos envolvidos
+
+- **Plano `03-01`:**
+  - `src/Ro3Emu.Server/Rathena/RathenaProtocol.cs`
+  - `src/Ro3Emu.Server/Rathena/RathenaEvents.cs`
+  - `src/Ro3Emu.Server/Rathena/RathenaPlayer.cs`
+  - `src/Ro3Emu.Server/Rathena/RathenaLink.cs`
+- **Plano `03-02`:**
+  - `src/Ro3Emu.Server/Rathena/Ro1StatRules.cs` *(novo)*
+  - `src/Ro3Emu.Server/Game/Character/IHybridProgression.cs` *(novo)*
+  - `src/Ro3Emu.Server/Rathena/HybridProgression.cs` *(novo)*
+  - `src/Ro3Emu.Server/Rathena/HybridSync.cs`
+  - `src/Ro3Emu.Server/Composition/CoreComposition.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterService.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterService.Sync.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterService.Progression.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterService.RoleOperations.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterInventoryService.cs`
+  - `src/Ro3Emu.Server/Game/Character/CharacterStatsService.cs`
+- **Resumos GSD:**
+  - `.planning/phases/03-ro1-progression/03-01-SUMMARY.md`
+  - `.planning/phases/03-ro1-progression/03-02-SUMMARY.md`
+
+## Critério de pronto
+
+1. Planos `03-01` e `03-02` executados na íntegra com commits separados em inglês curto e **sem `Co-Authored-By`**.
+2. `dotnet build src/Ro3Emu.Server/Ro3Emu.Server.csproj -c Release` (ou `-o` se o exe do usuário estiver aberto) com **0 avisos e 0 erros**.
+3. `dotnet test tests/Ro3Emu.Tests/Ro3Emu.Tests.csproj -c Release --filter "FullyQualifiedName~CodeShapeTests|FullyQualifiedName~HookOrderTests|FullyQualifiedName~RathenaProtocolTests|FullyQualifiedName~HybridBridgeTests|FullyQualifiedName~HybridCombatTests"` passando 100%.
+4. `dotnet format whitespace` limpo nos arquivos alterados.
+5. `03-01-SUMMARY.md` e `03-02-SUMMARY.md` criados (com seção "Notes for 03-03" listando qualquer ajuste de contrato), `.planning/ROADMAP.md` e `.planning/STATE.md` atualizados (`2/3`), e este arquivo atualizado para `Status: feito` com hash dos commits + resumo do que foi confirmado no rAthena.
+6. Avisar o usuário: **"Pode voltar ao Gemini."** (o Gemini executará o Plano `03-03` para fechar a Fase 3).
+
+## Resultado (Claude, 2026-12-14)
+
+- **03-01** `f032e5d` — Read rAthena progression packets into hybrid events.
+- **03-02** `7f9d8f0` — Mirror rAthena progression into RO3 stats and stat allocation.
+- Build Release 0 avisos; filtro do handoff + `Character`: 99/99 (34 ignorados por dados do cliente); `Category!=Slow` 1867/1867; `dotnet format whitespace` limpo.
+- **Confirmado no rAthena (`C:\Ragnarok\2_Server\src`):**
+  - A1 `map.hpp enum _sp`: todos os valores batem (o rAthena chama 41/42 de `SP_ATK1`/`SP_ATK2`).
+  - A2 `common/packets.hpp CHARACTER_INFO`: `int32 joblevel` em **o+24** (exp e jobexp são int64).
+  - A3 `pc_statusup` **aceita amount > 1** (limitado ao que cabe; custo tudo-ou-nada). Sucesso: 0x00BE, 0x00B0 SP_STATUSPOINT, 0x00BC ok=1; falha: 0x00BC ok=0.
+  - A4 `e_notify_effect`: 0 = base level up, 1 = job level up (0x019B).
+  - EXP vem por **0x0ACB** (int64); ordem do level-up: SP_BASELEVEL → SP_BASEEXP → SP_NEXTBASEEXP. Custo pré-renewal `1 + (v+9)/10` = `floor((v-1)/10)+2`, teto 99 (`player.conf`).
+- Desvio: o 31500 manda um 0x00BB por atributo com a quantidade toda (não um por ponto), para não estourar o canal de saída (128). Detalhes em `03-02-SUMMARY.md`.
