@@ -106,7 +106,7 @@ Plans:
 **Plans:** 5 plans
 
 Plans:
-- [ ] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (top-level sealed DTOs, `long Zeny`, `‹`/`›` + `^RRGGBB` converter, 1-based colon-menu parser), `HybridItemMap.ResolveName(int, GameData?)` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
+- [x] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (top-level sealed DTOs, `long Zeny`, `‹`/`›` + `^RRGGBB` converter, 1-based colon-menu parser), `HybridItemMap.ResolveName(int, GameData?)` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
 - [ ] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + length-clamped `Encoding.Latin1` pure `TryParse*` parsers (`**Executor:** claude`)
 - [ ] 05-03-PLAN.md — Server `HybridWorldMirror.TryGetNpc` (`CleanNpcName`), `HybridInventory.GetBagSlotsSnapshot` (`WearState != 0`), `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine, `CloseSession` & `CloseAndPublishAsync`), and `HybridSync` wiring (`invType == 2` routing, 11 deps) (`**Executor:** claude`)
 - [ ] 05-04-PLAN.md — `Ro3Emu.ClientHooks` (`ServerImAdapter` `77020`/`77021`, `LuaPatches` `Action 53`/`39` hybrid guard, `Ro1NpcUi` Dialog/Shop/Storage overlay, optional `HybridCombat.NpcLocked`) and live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
@@ -147,6 +147,6 @@ Plans:
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 4/4 | Complete | 2026-12-14 |
-| 5. RO1 NPCs & Dialogues | 0/5 | Planned | - |
+| 5. RO1 NPCs & Dialogues | 1/5 | In progress (05-02..05-04 Claude handoff) | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
 | 7. RO1 Equipment Window (Alt+E) | 0/4 | Not started | - |

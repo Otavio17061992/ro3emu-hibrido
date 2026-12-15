@@ -32,6 +32,7 @@
          which compile it against the client's own mscorlib. -->
     <Compile Include="..\Ro3Emu.ClientHooks\VoiceCipher.cs" Link="Voice\VoiceCipher.cs" />
     <Compile Include="..\Ro3Emu.ClientHooks\VoiceClip.cs" Link="Voice\VoiceClip.cs" />
+    <Compile Include="..\Ro3Emu.ClientHooks\HybridNpcProtocol.cs" Link="Rathena\HybridNpcProtocol.cs" />
   </ItemGroup>
 
   <ItemGroup>

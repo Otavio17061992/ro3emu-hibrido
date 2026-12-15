@@ -210,4 +210,61 @@ public sealed class HybridItemMapTests
         Assert.True(dropNpc.HasValue, $"Drop NPC template {map.DropNpcTemplateId} missing in NPCConfig");
         Assert.Equal(2L, dropNpc.Value.NPCType);
     }
+
+    [Theory]
+    [InlineData(501, "Red Potion")]
+    [InlineData(569, "Novice Potion")]
+    [InlineData(611, "Magnifier")]
+    [InlineData(909, "Jellopy")]
+    [InlineData(1101, "Sword")]
+    [InlineData(1207, "Main Gauche")]
+    [InlineData(2301, "Cotton Shirt")]
+    [InlineData(2607, "Clip")]
+    public void ResolveNameReturnsAuthenticRo1DisplayNamesForBuiltInsAndPronteraWares(int ro1Id, string expectedName)
+    {
+        var map = HybridItemMap.Default();
+        Assert.Equal(expectedName, map.ResolveName(ro1Id));
+    }
+
+    [Fact]
+    public void LoadMergesItemNamesJsonIndependentlyAndFallsBackSafelyForUnknownIds()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ro3emu-itemnames-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string rathenaDir = Path.Combine(tempDir, "rathena");
+            Directory.CreateDirectory(rathenaDir);
+            File.WriteAllText(Path.Combine(rathenaDir, "item_names.json"), """
+                {
+                  "501": "  Poção Vermelha  ",
+                  "88888": "Custom Relic",
+                  "909": "   ",
+                  "bad": "Ignored",
+                  "-5": "Ignored"
+                }
+                """);
+
+            // Loads item_names.json even when item_map.json is absent
+            var map = HybridItemMap.Load(tempDir, NullLogger.Instance);
+            Assert.Equal("Poção Vermelha", map.ResolveName(501));
+            Assert.Equal("Custom Relic", map.ResolveName(88888));
+            Assert.Equal("Jellopy", map.ResolveName(909)); // blank override ignored
+
+            // Unmapped RO1 IDs fall back to "Item #<id>", never a misleading RO3 fallback name even with GameData
+            var opts = Options.Create(new ServerOptions { DataDir = SyntheticData.Dir, GameDataDir = SyntheticData.Dir });
+            var data = new GameData(opts, NullLogger<GameData>.Instance);
+            Assert.Equal("Item #999123", map.ResolveName(999123, data));
+
+            // Malformed item_names.json falls back cleanly to DefaultNames without breaking item_map.json
+            File.WriteAllText(Path.Combine(rathenaDir, "item_map.json"), """{ "items": { "77777": 1251007 } }""");
+            File.WriteAllText(Path.Combine(rathenaDir, "item_names.json"), "{ invalid json");
+            var malformed = HybridItemMap.Load(tempDir, NullLogger.Instance);
+            Assert.Equal("Red Potion", malformed.ResolveName(501));
+            Assert.Equal(1251007, malformed.Resolve(77777, HybridItemMap.Ro1TypeEtc));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

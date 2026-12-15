@@ -141,7 +141,65 @@ public sealed partial class HybridItemMap
         [2403] = 2650220,  // Shoes
     }.ToFrozenDictionary();
 
+    /// <summary>
+    /// Authentic RO1 pre-renewal display names for built-in mapped items plus common Prontera shop wares so NPC
+    /// buy/sell and Kafra storage windows show real RO1 names (e.g. "Red Potion", not "Beginner Potion").
+    /// </summary>
+    private static readonly FrozenDictionary<int, string> DefaultNames = new Dictionary<int, string>
+    {
+        // Potions, herbs & consumables
+        [501] = "Red Potion", [502] = "Orange Potion", [503] = "Yellow Potion", [504] = "White Potion", [505] = "Blue Potion",
+        [506] = "Green Potion", [507] = "Red Herb", [508] = "Yellow Herb", [509] = "White Herb", [510] = "Blue Herb",
+        [511] = "Green Herb", [512] = "Apple", [513] = "Banana", [514] = "Grape", [515] = "Carrot", [516] = "Sweet Potato",
+        [517] = "Meat", [518] = "Honey", [519] = "Milk", [522] = "Mastela Fruit", [525] = "Panacea", [526] = "Royal Jelly",
+        [528] = "Monster's Feed", [537] = "Pet Food", [569] = "Novice Potion", [578] = "Strawberry",
+        [601] = "Fly Wing", [602] = "Butterfly Wing", [603] = "Old Blue Box", [604] = "Dead Branch", [610] = "Yggdrasil Leaf",
+        [611] = "Magnifier", [645] = "Concentration Potion", [656] = "Awakening Potion", [657] = "Berserk Potion",
+        [12103] = "Bloody Branch",
+
+        // Monster drops, gems & ores
+        [705] = "Clover", [706] = "Four Leaf Clover", [713] = "Empty Bottle", [730] = "1carat Diamond", [731] = "2carat Diamond",
+        [732] = "3carat Diamond", [909] = "Jellopy", [910] = "Garlet", [911] = "Scell", [912] = "Zargon", [914] = "Fluff",
+        [915] = "Chrysalis", [919] = "Animal Skin", [932] = "Skel-Bone", [935] = "Shell", [938] = "Sticky Mucus",
+        [949] = "Feather", [955] = "Worm Peeling", [984] = "Oridecon", [985] = "Elunium", [998] = "Iron", [999] = "Steel",
+        [1002] = "Iron Ore", [1003] = "Coal", [1019] = "Trunk", [7053] = "Cyfar", [7054] = "Brigan",
+
+        // Ammo
+        [1750] = "Arrow", [1751] = "Silver Arrow", [1752] = "Fire Arrow", [1753] = "Steel Arrow",
+
+        // Early-game cards
+        [4001] = "Poring Card", [4002] = "Fabre Card", [4003] = "Pupa Card", [4004] = "Drops Card", [4006] = "Lunatic Card",
+        [4007] = "Picky Card", [4008] = "Chonchon Card", [4010] = "Willow Card", [4012] = "Roda Frog Card", [4013] = "Condor Card",
+        [4014] = "Thief Bug Card", [4016] = "Rocker Card", [4019] = "Spore Card", [4022] = "Hornet Card", [4025] = "Poporing Card",
+        [4029] = "Wolf Card",
+
+        // Weapons (beginner & Prontera dealers)
+        [1101] = "Sword", [1104] = "Falchion", [1107] = "Blade", [1110] = "Broad Sword", [1113] = "Scimiter", [1116] = "Katana",
+        [1119] = "Tsurugi", [1122] = "Ring Pommel Saber", [1123] = "Haedonggum", [1126] = "Saber", [1129] = "Flamberge",
+        [1201] = "Knife", [1204] = "Cutter", [1207] = "Main Gauche", [1210] = "Dirk", [1213] = "Dagger", [1216] = "Stiletto",
+        [1219] = "Gladius", [1222] = "Damascus", [1301] = "Axe", [1304] = "Orcish Axe", [1351] = "Battle Axe", [1354] = "Hammer",
+        [1401] = "Javelin", [1404] = "Spear", [1407] = "Pike", [1410] = "Lance",
+        [1501] = "Club", [1504] = "Mace", [1507] = "Smasher", [1510] = "Flail", [1513] = "Morning Star", [1516] = "Sword Mace",
+        [1519] = "Chain", [1520] = "Stunner",
+        [1601] = "Rod", [1604] = "Wand", [1607] = "Staff", [1610] = "Arc Wand", [1613] = "Mighty Staff",
+        [1701] = "Bow", [1704] = "Composite Bow", [1707] = "Great Bow", [1710] = "Crossbow", [1713] = "Arbalest",
+        [1714] = "Gakkung Bow", [1718] = "Hunter Bow", [13041] = "Novice Main-Gauche",
+
+        // Armor, shields, headgear, garments, shoes & accessories
+        [2101] = "Guard", [2103] = "Buckler", [2105] = "Shield",
+        [2201] = "Sunglasses", [2203] = "Glasses", [2208] = "Ribbon", [2211] = "Bandana", [2212] = "Eye Patch",
+        [2216] = "Biretta", [2218] = "Flu Mask", [2220] = "Hat", [2222] = "Turban", [2224] = "Goggles", [2226] = "Cap", [2228] = "Helm",
+        [2301] = "Cotton Shirt", [2303] = "Jacket", [2305] = "Adventurer's Suit", [2307] = "Mantle", [2309] = "Coat",
+        [2312] = "Padded Armor", [2314] = "Chain Mail", [2316] = "Full Plate", [2321] = "Silk Robe", [2325] = "Saint's Robe",
+        [2328] = "Wooden Mail", [2330] = "Tights", [2335] = "Thief Clothes", [2393] = "Novice Adventurer's Suit",
+        [2401] = "Sandals", [2403] = "Shoes", [2405] = "Boots", [2408] = "Shackles", [2411] = "Greaves",
+        [2501] = "Hood", [2503] = "Muffler", [2505] = "Manteau",
+        [2601] = "Ring", [2602] = "Earring", [2603] = "Necklace", [2604] = "Glove", [2605] = "Brooch", [2607] = "Clip",
+        [2608] = "Rosary", [2610] = "Gold Ring", [2611] = "Silver Ring", [2612] = "Flower Ring", [2613] = "Diamond Ring",
+    }.ToFrozenDictionary();
+
     private readonly FrozenDictionary<int, int> _items;
+    private readonly FrozenDictionary<int, string> _names;
 
     public int FallbackConsumableId { get; }
     public int FallbackEtcId { get; }
@@ -150,9 +208,11 @@ public sealed partial class HybridItemMap
     public int FallbackArmorId { get; }
     public long DropNpcTemplateId { get; }
     public IReadOnlyDictionary<int, int> Items => _items;
+    public IReadOnlyDictionary<int, string> Names => _names;
 
     private HybridItemMap(
         FrozenDictionary<int, int> items,
+        FrozenDictionary<int, string> names,
         int fallbackConsumableId,
         int fallbackEtcId,
         int fallbackCardId,
@@ -161,6 +221,7 @@ public sealed partial class HybridItemMap
         long dropNpcTemplateId)
     {
         _items = items;
+        _names = names;
         FallbackConsumableId = fallbackConsumableId;
         FallbackEtcId = fallbackEtcId;
         FallbackCardId = fallbackCardId;
@@ -171,6 +232,7 @@ public sealed partial class HybridItemMap
 
     public static HybridItemMap Default() => new(
         DefaultItems,
+        DefaultNames,
         DefaultFallbackConsumableId,
         DefaultFallbackEtcId,
         DefaultFallbackCardId,
@@ -178,22 +240,35 @@ public sealed partial class HybridItemMap
         DefaultFallbackArmorId,
         DefaultDropNpcTemplateId);
 
-    /// <summary>Loads built-in defaults and merges optional &lt;dataDir&gt;/rathena/item_map.json overrides.</summary>
+    /// <summary>Loads built-in defaults and merges optional &lt;dataDir&gt;/rathena/item_map.json and item_names.json overrides.</summary>
     public static HybridItemMap Load(string dataDir, ILogger? log = null)
     {
+        FrozenDictionary<int, string> names = LoadNameOverrides(Path.Combine(dataDir, "rathena", "item_names.json"), log);
         string path = Path.Combine(dataDir, "rathena", "item_map.json");
-        if (!File.Exists(path)) return Default();
+        if (!File.Exists(path)) return WithNames(Default(), names);
 
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
-            return MergeOverrides(doc.RootElement);
+            return MergeOverrides(doc.RootElement, names);
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
             if (log is not null) LogInvalidOverrideFile(log, path, e.Message);
-            return Default();
+            return WithNames(Default(), names);
         }
+    }
+
+    /// <summary>Resolves an authentic RO1 display name for NPC shop and storage UIs without falling back to unrelated RO3 fallback names.</summary>
+    public string ResolveName(int ro1ItemId, GameData? data = null)
+    {
+        if (_names.TryGetValue(ro1ItemId, out string? name)) return name;
+        if (_items.TryGetValue(ro1ItemId, out int mapped) && data is not null)
+        {
+            string ro3Name = data.ItemName(mapped);
+            if (!string.IsNullOrWhiteSpace(ro3Name)) return ro3Name;
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"Item #{ro1ItemId}");
     }
 
     /// <summary>Whether an RO1 item type byte is a consumable/usable item forwarded via CZ_USE_ITEM2 (0x0439).</summary>
@@ -234,9 +309,43 @@ public sealed partial class HybridItemMap
         return fallbackId;
     }
 
-    private static HybridItemMap MergeOverrides(JsonElement root)
+    private static HybridItemMap WithNames(HybridItemMap source, FrozenDictionary<int, string> names) =>
+        ReferenceEquals(source._names, names)
+            ? source
+            : new(source._items, names, source.FallbackConsumableId, source.FallbackEtcId, source.FallbackCardId,
+                source.FallbackWeaponId, source.FallbackArmorId, source.DropNpcTemplateId);
+
+    private static FrozenDictionary<int, string> LoadNameOverrides(string path, ILogger? log)
     {
-        if (root.ValueKind != JsonValueKind.Object) return Default();
+        if (!File.Exists(path)) return DefaultNames;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return DefaultNames;
+            var names = new Dictionary<int, string>(DefaultNames);
+            foreach (var entry in doc.RootElement.EnumerateObject())
+            {
+                if (int.TryParse(entry.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int key) &&
+                    key > 0 &&
+                    entry.Value.ValueKind == JsonValueKind.String &&
+                    entry.Value.GetString() is { } text &&
+                    !string.IsNullOrWhiteSpace(text))
+                {
+                    names[key] = text.Trim();
+                }
+            }
+            return names.ToFrozenDictionary();
+        }
+        catch (Exception e) when (e is JsonException or IOException)
+        {
+            if (log is not null) LogInvalidOverrideFile(log, path, e.Message);
+            return DefaultNames;
+        }
+    }
+
+    private static HybridItemMap MergeOverrides(JsonElement root, FrozenDictionary<int, string> names)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return WithNames(Default(), names);
 
         var items = new Dictionary<int, int>(DefaultItems);
         int fallbackConsumable = DefaultFallbackConsumableId;
@@ -254,7 +363,7 @@ public sealed partial class HybridItemMap
         if (TryPositiveInt(root, "fallbackArmor", out int fa)) fallbackArmor = fa;
         if (TryPositiveLong(root, "dropNpcTemplateId", out long dn)) dropNpc = dn;
 
-        return new(items.ToFrozenDictionary(), fallbackConsumable, fallbackEtc, fallbackCard, fallbackWeapon, fallbackArmor, dropNpc);
+        return new(items.ToFrozenDictionary(), names, fallbackConsumable, fallbackEtc, fallbackCard, fallbackWeapon, fallbackArmor, dropNpc);
     }
 
     private static void MergeMap(JsonElement root, string property, Dictionary<int, int> target)

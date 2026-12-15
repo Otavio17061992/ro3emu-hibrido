@@ -10,7 +10,7 @@ namespace Ro3Emu.Server.Rathena;
 /// <see cref="RathenaLink.Ro3Walked"/> from RoleSessionService.WalkAsync. Nothing is subscribed when the link is off.
 /// </summary>
 public sealed partial class HybridSync(
-    RathenaLink link, HybridWorldMirror mirror, HybridCombat combat, HybridProgression progression, HybridInventory inventory, GameLoop loop,
+    RathenaLink link, HybridBridges bridges, GameLoop loop,
     SessionRegistry sessions, SceneService scene,
     WorldData worldData, FunctionService functions, CombatService combatService, CharacterService characterService, ChatService chat,
     ILogger<HybridSync> log) : IStartupInitializer, IGameTicker
@@ -25,11 +25,11 @@ public sealed partial class HybridSync(
     {
         if (!link.Enabled) return;
         functions.HybridMode = true;
-        combatService.Hybrid = combat;
-        characterService.HybridVitals = combat.GetVitals;
-        characterService.Hybrid = progression;
-        characterService.HybridItems = inventory;
-        combat.FloorItemLocked = inventory.PickUp;
+        combatService.Hybrid = bridges.Combat;
+        characterService.HybridVitals = bridges.Combat.GetVitals;
+        characterService.Hybrid = bridges.Progression;
+        characterService.HybridItems = bridges.Inventory;
+        bridges.Combat.FloorItemLocked = bridges.Inventory.PickUp;
         chat.HybridCommand = SendCommand;
         scene.HybridOwnsTravel = s => s.Account != null && link.Player(s.Account) != null;
         scene.HybridPortalTouched = OnPortalTouched;
@@ -111,13 +111,13 @@ public sealed partial class HybridSync(
         var batch = new HybridTickBatch();
         var self = new SelfChange { WarpPending = events.Exists(static e => e is PlayerWarpedEvent) };
         foreach (var ev in events) Dispatch(session, account, player, ev, batch, self);
-        mirror.TickMovementCompletion(session, batch);
-        mirror.TickCorpses(session, batch);
-        if (!batch.IsEmpty) loop.PostOwned(session, () => mirror.SendBatchAsync(session, batch), "hybrid aoi");
+        bridges.Mirror.TickMovementCompletion(session, batch);
+        bridges.Mirror.TickCorpses(session, batch);
+        if (!batch.IsEmpty) loop.PostOwned(session, () => bridges.Mirror.SendBatchAsync(session, batch), "hybrid aoi");
         if (self.Vitals || self.Life != HybridLifeChange.None)
-            loop.PostOwned(session, () => combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
-        if (self.Progression.Any) loop.PostOwned(session, () => progression.PublishAsync(session, self.Progression), "hybrid progression");
-        if (self.Inventory.Any) loop.PostOwned(session, () => inventory.PublishAsync(session, self.Inventory), "hybrid inventory");
+            loop.PostOwned(session, () => bridges.Combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
+        if (self.Progression.Any) loop.PostOwned(session, () => bridges.Progression.PublishAsync(session, self.Progression), "hybrid progression");
+        if (self.Inventory.Any) loop.PostOwned(session, () => bridges.Inventory.PublishAsync(session, self.Inventory), "hybrid inventory");
         if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
     }
 
@@ -128,37 +128,37 @@ public sealed partial class HybridSync(
         {
             case PlayerWarpedEvent w:
                 // what the client shows of the old map leaves; the new map's units follow in this same queue
-                mirror.Forget(session, batch);
-                inventory.ForgetDrops(session, batch);
+                bridges.Mirror.Forget(session, batch);
+                bridges.Inventory.ForgetDrops(session, batch);
                 self.Warp = w.Character; // several warps in one tick: the last one wins
                 break;
             case PlayerDisconnectedEvent d:
-                mirror.Forget(session, batch);
-                inventory.ForgetDrops(session, batch);
-                combat.Clear(account);
-                progression.Clear(account);
-                inventory.Clear(account);
+                bridges.Mirror.Forget(session, batch);
+                bridges.Inventory.ForgetDrops(session, batch);
+                bridges.Combat.Clear(account);
+                bridges.Progression.Clear(account);
+                bridges.Inventory.Clear(account);
                 LogDisconnected(log, account, d.Reason);
                 break;
-            case ActionPerformedEvent act: combat.ApplyAction(session, account, player, act, batch); break;
-            case MonsterHpUpdatedEvent hp: combat.ApplyMonsterHp(session, account, hp, batch); break;
-            case AttackFailedDistanceEvent far: combat.ApplyAttackRangeFail(session, far); break;
+            case ActionPerformedEvent act: bridges.Combat.ApplyAction(session, account, player, act, batch); break;
+            case MonsterHpUpdatedEvent hp: bridges.Combat.ApplyMonsterHp(session, account, hp, batch); break;
+            case AttackFailedDistanceEvent far: bridges.Combat.ApplyAttackRangeFail(session, far); break;
             case PlayerVitalsChangedEvent par:
                 self.Vitals = true;
                 self.Maxima |= par.VarId is RathenaEvents.SpMaxHp or RathenaEvents.SpMaxSp;
-                Merge(self, combat.ApplyVitals(session, account, player, par, self.WarpPending));
+                Merge(self, bridges.Combat.ApplyVitals(session, account, player, par, self.WarpPending));
                 break;
-            case UnitResurrectedEvent res: Merge(self, combat.ApplyResurrected(session, account, player, res, self.WarpPending)); break;
-            case UnitVanishedEvent { VanishType: 1 } v when v.Aid == me: Merge(self, combat.ApplySelfDied(session, account, player)); break;
-            case FullStatusLoadedEvent full: progression.ApplyFullStatus(account, player, full, self.Progression); break;
-            case CoupleStatusChangedEvent couple: progression.ApplyCoupleStatus(account, player, couple, self.Progression); break;
-            case StatusUpgradeCostChangedEvent cost: progression.ApplyUpgradeCost(account, cost, self.Progression); break;
-            case StatusChangeAckEvent ack: progression.ApplyStatusAck(account, ack, self.Progression); break;
-            case StatParamChangedEvent stat: progression.ApplyStatParam(account, player, stat, self.Progression); break;
+            case UnitResurrectedEvent res: Merge(self, bridges.Combat.ApplyResurrected(session, account, player, res, self.WarpPending)); break;
+            case UnitVanishedEvent { VanishType: 1 } v when v.Aid == me: Merge(self, bridges.Combat.ApplySelfDied(session, account, player)); break;
+            case FullStatusLoadedEvent full: bridges.Progression.ApplyFullStatus(account, player, full, self.Progression); break;
+            case CoupleStatusChangedEvent couple: bridges.Progression.ApplyCoupleStatus(account, player, couple, self.Progression); break;
+            case StatusUpgradeCostChangedEvent cost: bridges.Progression.ApplyUpgradeCost(account, cost, self.Progression); break;
+            case StatusChangeAckEvent ack: bridges.Progression.ApplyStatusAck(account, ack, self.Progression); break;
+            case StatParamChangedEvent stat: bridges.Progression.ApplyStatParam(account, player, stat, self.Progression); break;
             case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
             case ChatReplyEvent reply: loop.PostOwned(session, () => GmCommands.ReplyAsync(session, reply.Text), "hybrid chat"); break;
             default:
-                if (!DispatchItem(session, account, ev, batch, self.Inventory)) mirror.Apply(session, ev, batch);
+                if (!DispatchItem(session, account, ev, batch, self.Inventory)) bridges.Mirror.Apply(session, ev, batch);
                 break;
         }
     }
@@ -168,18 +168,18 @@ public sealed partial class HybridSync(
     {
         switch (ev)
         {
-            case FloorItemEnteredEvent e: inventory.ApplyFloorItemEntered(session, account, e, batch); break;
-            case FloorItemVanishedEvent e: inventory.ApplyFloorItemVanished(session, account, e, batch); break;
-            case InventoryStartEvent e: inventory.ApplyInventoryStart(account, e); break;
-            case InventoryNormalListEvent e: inventory.ApplyInventoryNormalList(account, e, change); break;
-            case InventoryEquipListEvent e: inventory.ApplyInventoryEquipList(account, e, change); break;
-            case InventoryEndEvent e: inventory.ApplyInventoryEnd(account, e, change); break;
-            case InventoryItemAddedEvent e: inventory.ApplyItemAdded(account, e, change); break;
-            case InventoryItemRemovedEvent e: inventory.ApplyItemRemoved(account, e, change); break;
-            case ItemUsedAckEvent e: inventory.ApplyItemUsed(account, e, change); break;
-            case InventoryParamChangedEvent e: inventory.ApplyInventoryParam(account, e, change); break;
-            case EquipAckEvent e: inventory.ApplyEquipAck(account, e, change); break;
-            case UnequipAckEvent e: inventory.ApplyUnequipAck(account, e, change); break;
+            case FloorItemEnteredEvent e: bridges.Inventory.ApplyFloorItemEntered(session, account, e, batch); break;
+            case FloorItemVanishedEvent e: bridges.Inventory.ApplyFloorItemVanished(session, account, e, batch); break;
+            case InventoryStartEvent e: bridges.Inventory.ApplyInventoryStart(account, e); break;
+            case InventoryNormalListEvent e: bridges.Inventory.ApplyInventoryNormalList(account, e, change); break;
+            case InventoryEquipListEvent e: bridges.Inventory.ApplyInventoryEquipList(account, e, change); break;
+            case InventoryEndEvent e: bridges.Inventory.ApplyInventoryEnd(account, e, change); break;
+            case InventoryItemAddedEvent e: bridges.Inventory.ApplyItemAdded(account, e, change); break;
+            case InventoryItemRemovedEvent e: bridges.Inventory.ApplyItemRemoved(account, e, change); break;
+            case ItemUsedAckEvent e: bridges.Inventory.ApplyItemUsed(account, e, change); break;
+            case InventoryParamChangedEvent e: bridges.Inventory.ApplyInventoryParam(account, e, change); break;
+            case EquipAckEvent e: bridges.Inventory.ApplyEquipAck(account, e, change); break;
+            case UnequipAckEvent e: bridges.Inventory.ApplyUnequipAck(account, e, change); break;
             default: return false;
         }
         return true;
@@ -217,10 +217,10 @@ public sealed partial class HybridSync(
 
     private void CleanupAccount(string account)
     {
-        mirror.Clear(account);
-        combat.Clear(account);
-        progression.Clear(account);
-        inventory.Clear(account);
+        bridges.Mirror.Clear(account);
+        bridges.Combat.Clear(account);
+        bridges.Progression.Clear(account);
+        bridges.Inventory.Clear(account);
         _pendingWarps.Remove(account);
     }
 
@@ -264,18 +264,18 @@ public sealed partial class HybridSync(
     {
         if (s.Account is not { } account) return;
         if (_pendingWarps.Remove(account, out var pending)) await ApplyWarpAsync(s, pending);
-        await mirror.FlushSnapshotAsync(s); // units that came before 30005 SceneLoaded
-        await combat.OnSceneLoadedAsync(s);
-        await progression.OnSceneLoadedAsync(s);
-        await inventory.FlushDropsAsync(s);
-        await inventory.OnSceneLoadedAsync(s);
+        await bridges.Mirror.FlushSnapshotAsync(s); // units that came before 30005 SceneLoaded
+        await bridges.Combat.OnSceneLoadedAsync(s);
+        await bridges.Progression.OnSceneLoadedAsync(s);
+        await bridges.Inventory.FlushDropsAsync(s);
+        await bridges.Inventory.OnSceneLoadedAsync(s);
     }
 
     private async Task OnSceneResyncAsync(GameSession s)
     {
-        await mirror.FlushSnapshotAsync(s);
-        await progression.OnSceneResyncAsync(s);
-        await inventory.FlushDropsAsync(s);
+        await bridges.Mirror.FlushSnapshotAsync(s);
+        await bridges.Progression.OnSceneResyncAsync(s);
+        await bridges.Inventory.FlushDropsAsync(s);
     }
 
     /// <summary>
@@ -288,8 +288,8 @@ public sealed partial class HybridSync(
         // the scene of the rAthena character's own map keeps its units: entering it (login, a same-scene move) leaves it first
         if (link.Player(account) is { } p && link.ToRo3(p.Character.Map, p.Character.X, p.Character.Y)?.Scene == s.SceneEntry)
             return Task.CompletedTask;
-        mirror.ClearScene(account, s.SceneEntry);
-        inventory.ClearSceneDrops(account, s.SceneEntry);
+        bridges.Mirror.ClearScene(account, s.SceneEntry);
+        bridges.Inventory.ClearSceneDrops(account, s.SceneEntry);
         return Task.CompletedTask;
     }
 

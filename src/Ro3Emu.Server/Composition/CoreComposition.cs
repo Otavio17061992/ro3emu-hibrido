@@ -64,6 +64,7 @@ internal static partial class CoreComposition
         services.AddSingleton<Rathena.HybridProgression>();
         services.AddSingleton<Rathena.HybridInventory>();
         services.AddSingleton<Game.Messaging.INpcInteractionHandler>(sp => sp.GetRequiredService<Rathena.HybridInventory>());
+        services.AddSingleton<Rathena.HybridBridges>();
         services.AddSingleton<Rathena.HybridSync>();
         services.AddSingleton<IStartupInitializer>(sp => sp.GetRequiredService<Rathena.HybridSync>());
         services.AddSingleton<RoleStore>();
