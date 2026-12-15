@@ -62,6 +62,7 @@ public sealed partial class HybridInventory
     /// <summary>0x0A37: <see cref="InventoryItemAddedEvent.Count"/> more of an item (a pickup, a purchase, a quest reward).</summary>
     public void ApplyItemAdded(string account, InventoryItemAddedEvent ev, InventoryChange change)
     {
+        Trace(account, $"0x0A37 index {ev.Index} item {ev.ItemId} +{ev.Count} result {ev.Result}");
         if (ev.Result != 0 || ev.Count == 0)
         {
             change.Notice = ev.Result switch

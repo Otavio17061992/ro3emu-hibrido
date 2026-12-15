@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Romsg;
 using Ro3Emu.Server.Data;
 using Ro3Emu.Server.Game;
@@ -15,8 +16,23 @@ namespace Ro3Emu.Server.Rathena;
 /// </summary>
 public sealed partial class HybridInventory(
     RathenaLink link, HybridItemMap itemMap, CharacterService character, GameData data, WorldData worldData, TimeProvider clock,
-    ILogger<HybridInventory> log) : IHybridInventory, Game.Messaging.INpcInteractionHandler
+    IOptions<ServerOptions> options, ILogger<HybridInventory> log) : IHybridInventory, Game.Messaging.INpcInteractionHandler
 {
+    /// <summary>Diagnostic trace of drops and pickups, in the combat bridge's file while the link is on (below 2 MB). Not game rules.</summary>
+    private readonly string? _tracePath = link.Enabled ? Path.Combine(options.Value.DataDir, "rathena", "hybrid-timing.log") : null;
+
+    private void Trace(string? account, string text)
+    {
+        if (_tracePath == null) return;
+        try
+        {
+            var file = new FileInfo(_tracePath);
+            if (file.Exists && file.Length > 2 * 1024 * 1024) file.Delete();
+            File.AppendAllText(_tracePath, $"{DateTime.Now:HH:mm:ss.fff} {account ?? "-"} {text}{Environment.NewLine}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Metres one rAthena sub-cell step (subX/subY are 3, 6, 9 or 12: map.cpp map_addflooritem rnd_value(1, 4) * 3)
     /// moves a drop off its cell's centre, so drops on one cell stand apart. (inferred)</summary>
     private const float SubCellMetres = 0.1f;
@@ -97,6 +113,7 @@ public sealed partial class HybridInventory(
             BornTimeMs = NowMs, X = x, Y = y, Z = z, Name = DropLabel(entry, ev.Count),
         };
         drops[ev.ItemAid] = drop;
+        Trace(account, $"0x0ADD drop {ev.ItemAid} item {ev.ItemId}x{ev.Count} at {ev.Map} {ev.X},{ev.Y} -> scene {at.Scene} entry {entry} live={Live(s, drop.Scene)}");
         if (!Live(s, drop.Scene)) return;
         if (known) batch.Leaves.Add((ulong)HybridUid.FromFloorItem(ev.ItemAid)); // seen again (re-entered sight): drawn anew
         batch.Enters.Add(DropEntity(drop));
@@ -106,6 +123,7 @@ public sealed partial class HybridInventory(
     public void ApplyFloorItemVanished(GameSession s, string account, FloorItemVanishedEvent ev, HybridTickBatch batch)
     {
         if (!_states.TryGetValue(account, out var st) || !st.Drops.Remove(ev.ItemAid, out var drop)) return;
+        Trace(account, $"0x00A1 drop {ev.ItemAid} gone");
         if (Live(s, drop.Scene)) batch.Leaves.Add((ulong)HybridUid.FromFloorItem(ev.ItemAid));
     }
 
@@ -161,8 +179,14 @@ public sealed partial class HybridInventory(
     /// </summary>
     public async Task<bool> TryInteractAsync(GameSession session, NpcInteractionReq request)
     {
-        if (!link.Enabled || !HybridUid.IsFloorItem(request.NpcUid)) return false;
+        if (!link.Enabled) return false;
+        if (!HybridUid.IsFloorItem(request.NpcUid))
+        {
+            Trace(session.Account, $"32700 npc={request.NpcUid} interaction={request.InteractionId}: not a floor item");
+            return false;
+        }
         int result = PickUp(session, request.NpcUid) ? 0 : ErrorCodes.NpcMissing;
+        Trace(session.Account, $"32700 drop {HybridUid.ToItemAid(request.NpcUid)} interaction={request.InteractionId} result={result}");
         await session.SendGameAsync(SceneService.NpcInteraction, new NpcInteractionRsp { Result = result, Req = request });
         return true;
     }
@@ -172,7 +196,12 @@ public sealed partial class HybridInventory(
     {
         if (s.Account is not { } account || s.Dead || s.SceneLoading || link.Player(account) is not { } player) return false;
         if (!_states.TryGetValue(account, out var st) || !st.Drops.TryGetValue(HybridUid.ToItemAid(uid), out var drop)
-            || drop.Scene != s.SceneEntry) return false;
+            || drop.Scene != s.SceneEntry)
+        {
+            Trace(account, $"pickup {HybridUid.ToItemAid(uid)}: unknown drop (known {_states.GetValueOrDefault(account)?.Drops.Count ?? 0}, scene {s.SceneEntry})");
+            return false;
+        }
+        Trace(account, $"pickup {drop.Aid} item {drop.ItemId}: me {player.Character.X},{player.Character.Y} drop {drop.Ro1X},{drop.Ro1Y}");
         player.PickUpItem(drop.Aid, drop.Ro1X, drop.Ro1Y);
         LogPickup(log, s.Role?.Name, drop.ItemId, drop.Aid);
         return true;
