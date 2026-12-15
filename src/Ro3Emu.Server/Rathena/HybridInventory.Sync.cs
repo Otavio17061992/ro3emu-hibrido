@@ -164,6 +164,7 @@ public sealed partial class HybridInventory
     private InvItem? ToRo3Item(Slot slot)
     {
         int entry = itemMap.Resolve((int)slot.ItemId, slot.Type, data);
+        if (slot.Equip) entry = FitPart(entry, slot.WearState != 0 ? slot.WearState : slot.Location, slot.Type);
         var config = Data.Config.ItemConfig.Get(data, entry);
         bool equip = config is { Type: CharacterService.ItemTypeEquip };
         int grid = equip && slot.Equip && slot.WearState != 0 ? GridOf(slot.WearState) : 0;
@@ -174,6 +175,33 @@ public sealed partial class HybridInventory
             Pack = config is { } c ? CharacterInventoryService.ConfigPack(data, c.Row) : 1, Sort = slot.Index, Grid = grid,
             Attrs = equip ? new Dictionary<int, long> { [CharacterService.AttrAppraise] = 1 } : null,
         };
+    }
+
+    /// <summary>Stand-in RO3 pieces of each ItemConfig._iEquipPart, the lowest of their part (inferred): Novice Dagger (2, one
+    /// hand), Guard (3, off hand; no RO3 shield takes Novices or Thieves, so the bag cannot wear it), Cotton Shirt (4),
+    /// Hooded Pauldrons (5, cloak), Sandals (6), Ring (7, accessory).</summary>
+    private const int StandInWeapon = 2010121, StandInShield = 2500120, StandInArmor = 2550120, StandInCloak = 2600120,
+        StandInShoes = 2650120, StandInAccessory = 2700120;
+
+    /// <summary>
+    /// The RO3 piece drawn for an RO1 piece worn (or wearable) at equip_pos <paramref name="where"/>: the mapped entry when
+    /// its _iEquipPart fits that place, else the stand-in of the place. The client draws a 5007 piece only in a grid its
+    /// part allows (CharacterInventoryService.GridsFor), so an RO1 accessory mapped to the shirt fallback vanished when
+    /// worn. Headgear has no RO3 part and keeps the mapped entry.
+    /// </summary>
+    private int FitPart(int entry, uint where, byte ro1Type)
+    {
+        // (part a weapon may also have, part, stand-in): a right-hand weapon may be one- or two-handed
+        (int Alt, int Part, int StandIn) place =
+            (where & 0x02) != 0 ? (1, 2, StandInWeapon)
+            : (where & 0x20) != 0 ? ro1Type == RathenaEvents.ItWeapon ? (2, 2, StandInWeapon) : (3, 3, StandInShield)
+            : (where & 0x10) != 0 ? (4, 4, StandInArmor)
+            : (where & 0x04) != 0 ? (5, 5, StandInCloak)
+            : (where & 0x40) != 0 ? (6, 6, StandInShoes)
+            : (where & 0x88) != 0 ? (7, 7, StandInAccessory)
+            : (0, 0, 0);
+        if (place.StandIn == 0 || Data.Config.ItemConfig.Get(data, place.StandIn) is null) return entry;
+        return Data.Config.ItemConfig.Get(data, entry) is { } c && (c.EquipPart == place.Part || c.EquipPart == place.Alt) ? entry : place.StandIn;
     }
 
     /// <summary>
