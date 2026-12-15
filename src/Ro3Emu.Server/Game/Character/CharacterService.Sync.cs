@@ -185,8 +185,17 @@ public sealed partial class CharacterService
         var info = session.Profile.EquipmentPlans.Clone();
         if (HybridItems?.ItemsOf(session) is { } hybrid)
         {
-            // rAthena's worn gear only: RO3's refine levels and resonance belong to the SQLite gear
-            foreach (var item in hybrid.Where(i => i.Grid > 0)) info.Items[item.Guid] = ItemInfo(item);
+            // rAthena's worn gear only: RO3's refine levels and resonance belong to the SQLite gear. The equipment window
+            // draws each grid from the current plan's itemsEquipGrid, so every plan shows rAthena's gear (never stored).
+            foreach (var plan in info.EquipPlans.Values) plan.ItemsEquipGrid.Clear();
+            if (!info.EquipPlans.TryGetValue(info.CurrentEquipPlan, out var current))
+                info.EquipPlans[info.CurrentEquipPlan] = current = new DBEquipPlan();
+            foreach (var item in hybrid.Where(i => i.Grid > 0))
+            {
+                info.Items[item.Guid] = ItemInfo(item);
+                current.ItemsEquipGrid[item.Grid] = item.Guid;
+                if (item.Grid == 1 && Data.Config.ItemConfig.Get(data, item.Entry) is { EquipPart: 1 }) current.ItemsEquipGrid[2] = item.Guid; // two hands
+            }
             return info;
         }
         var levels = session.Profile.EquipLevels;
