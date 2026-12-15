@@ -447,4 +447,223 @@ public sealed class RathenaProtocolTests
         Assert.Equal(190, Ro1StatRules.AmotionToAspd(100));
         Assert.Equal(1, Ro1StatRules.AmotionToAspd(2500));
     }
+
+    [Theory]
+    [InlineData(0x0ADD, 24)]
+    [InlineData(0x00A1, 6)]
+    [InlineData(0x0B08, -1)]
+    [InlineData(0x0B09, -1)]
+    [InlineData(0x0B0A, -1)]
+    [InlineData(0x0B0B, 4)]
+    [InlineData(0x0A37, 69)]
+    [InlineData(0x07FA, 8)]
+    [InlineData(0x00AF, 6)]
+    [InlineData(0x01C8, 15)]
+    [InlineData(0x0999, 11)]
+    [InlineData(0x099A, 9)]
+    public void RoPacketTableEmptyKnowsPhase4ItemPacketLengths(ushort opcode, int expectedLength) =>
+        Assert.Equal(expectedLength, RoPacketTable.Empty.Length(opcode));
+
+    [Fact]
+    public void RoPacketTableManualOverridesStale01C8LengthFromGeneratedTable()
+    {
+        var table = new RoPacketTable(new Dictionary<ushort, int> { [0x01C8] = 13 });
+        Assert.Equal(15, table.Length(0x01C8));
+
+        string file = Path.Combine(Path.GetTempPath(), $"ro3emu-pkt-{Guid.NewGuid():N}.txt");
+        try
+        {
+            File.WriteAllText(file, "0x01C8 13\n0x0E05 9\n");
+            var loaded = RoPacketTable.Load(file);
+            Assert.Equal(15, loaded.Length(0x01C8));
+            Assert.Equal(9, loaded.Length(0x0E05));
+        }
+        finally
+        {
+            if (File.Exists(file)) File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void TryParseFloorItemAndDisappearPacketsDecodeAndRejectInvalidBuffers()
+    {
+        byte[] drop = FakeRathenaServer.BuildFloorItem(
+            itemAid: 500_123, itemId: 909, x: 142, y: 185, count: 3, viewType: RathenaEvents.ItEtc,
+            identified: true, subX: 9, subY: 3);
+        var parsed = RathenaPlayer.TryParseFloorItemPacket(drop, "prt_fild08");
+        Assert.NotNull(parsed);
+        Assert.Equal("prt_fild08", parsed.Map);
+        Assert.Equal(500_123u, parsed.ItemAid);
+        Assert.Equal(909u, parsed.ItemId);
+        Assert.Equal((ushort)RathenaEvents.ItEtc, parsed.ViewType);
+        Assert.True(parsed.Identified);
+        Assert.Equal((short)142, parsed.X);
+        Assert.Equal((short)185, parsed.Y);
+        Assert.Equal((byte)9, parsed.SubX);
+        Assert.Equal((byte)3, parsed.SubY);
+        Assert.Equal((short)3, parsed.Count);
+
+        Assert.Null(RathenaPlayer.TryParseFloorItemPacket(new byte[23], "prt_fild08"));
+        Assert.Null(RathenaPlayer.TryParseFloorItemPacket(new byte[24], "prt_fild08"));
+
+        var gone = RathenaPlayer.TryParseFloorItemDisappearPacket(FakeRathenaServer.BuildFloorItemDisappear(500_123));
+        Assert.NotNull(gone);
+        Assert.Equal(500_123u, gone.ItemAid);
+        Assert.Null(RathenaPlayer.TryParseFloorItemDisappearPacket(new byte[5]));
+        Assert.Null(RathenaPlayer.TryParseFloorItemDisappearPacket(new byte[6]));
+    }
+
+    [Fact]
+    public void TryParseInventoryListPacketsDecodeStartNormalEquipEndAndIgnorePartialTrailingEntries()
+    {
+        var start = RathenaPlayer.TryParseInventoryStartPacket(FakeRathenaServer.BuildInventoryStart(2, "Storage"));
+        Assert.NotNull(start);
+        Assert.Equal((byte)2, start.InvType);
+        Assert.Null(RathenaPlayer.TryParseInventoryStartPacket(new byte[4]));
+        Assert.Null(RathenaPlayer.TryParseInventoryStartPacket(new byte[5]));
+
+        RathenaNormalItem[] normals =
+        [
+            new(Index: 2, ItemId: 501, ItemType: RathenaEvents.ItHealing, Count: 15, WearState: 0, Identified: true),
+            new(Index: 3, ItemId: 909, ItemType: RathenaEvents.ItEtc, Count: 4, WearState: 0, Identified: false),
+        ];
+        byte[] normalBuf = FakeRathenaServer.BuildInventoryNormalList(RathenaEvents.InvTypeInventory, normals);
+        var parsedNormal = RathenaPlayer.TryParseInventoryNormalListPacket(normalBuf);
+        Assert.NotNull(parsedNormal);
+        Assert.Equal(RathenaEvents.InvTypeInventory, parsedNormal.InvType);
+        Assert.Equal(2, parsedNormal.Items.Count);
+        Assert.Equal(normals[0], parsedNormal.Items[0]);
+        Assert.Equal(normals[1], parsedNormal.Items[1]);
+
+        // Trailing partial entry beyond complete 34-byte strides is ignored cleanly
+        byte[] normalWithTrail = [.. normalBuf, .. new byte[10]];
+        Pkt.W16(normalWithTrail, 2, (ushort)normalWithTrail.Length);
+        var parsedNormalTrail = RathenaPlayer.TryParseInventoryNormalListPacket(normalWithTrail);
+        Assert.NotNull(parsedNormalTrail);
+        Assert.Equal(2, parsedNormalTrail.Items.Count);
+        Assert.Null(RathenaPlayer.TryParseInventoryNormalListPacket(new byte[4]));
+        Assert.Null(RathenaPlayer.TryParseInventoryNormalListPacket(new byte[5]));
+
+        RathenaEquipItem[] equips =
+        [
+            new(Index: 4, ItemId: 1201, ItemType: RathenaEvents.ItWeapon, Location: 0x02, WearState: 0x02, Refine: 7, Identified: true, Damaged: false),
+            new(Index: 5, ItemId: 2301, ItemType: RathenaEvents.ItArmor, Location: 0x10, WearState: 0, Refine: 0, Identified: false, Damaged: true),
+        ];
+        byte[] equipBuf = FakeRathenaServer.BuildInventoryEquipList(RathenaEvents.InvTypeInventory, equips);
+        var parsedEquip = RathenaPlayer.TryParseInventoryEquipListPacket(equipBuf);
+        Assert.NotNull(parsedEquip);
+        Assert.Equal(RathenaEvents.InvTypeInventory, parsedEquip.InvType);
+        Assert.Equal(2, parsedEquip.Items.Count);
+        Assert.Equal(equips[0], parsedEquip.Items[0]);
+        Assert.Equal(equips[1], parsedEquip.Items[1]);
+
+        byte[] equipWithTrail = [.. equipBuf, .. new byte[15]];
+        Pkt.W16(equipWithTrail, 2, (ushort)equipWithTrail.Length);
+        var parsedEquipTrail = RathenaPlayer.TryParseInventoryEquipListPacket(equipWithTrail);
+        Assert.NotNull(parsedEquipTrail);
+        Assert.Equal(2, parsedEquipTrail.Items.Count);
+        Assert.Null(RathenaPlayer.TryParseInventoryEquipListPacket(new byte[4]));
+        Assert.Null(RathenaPlayer.TryParseInventoryEquipListPacket(new byte[5]));
+
+        var end = RathenaPlayer.TryParseInventoryEndPacket(FakeRathenaServer.BuildInventoryEnd(RathenaEvents.InvTypeInventory, flag: 1));
+        Assert.NotNull(end);
+        Assert.Equal(RathenaEvents.InvTypeInventory, end.InvType);
+        Assert.Equal((byte)1, end.Flag);
+        Assert.Null(RathenaPlayer.TryParseInventoryEndPacket(new byte[3]));
+        Assert.Null(RathenaPlayer.TryParseInventoryEndPacket(new byte[4]));
+    }
+
+    [Fact]
+    public void TryParseItemDeltaAndUseAckPacketsDecodeAndRejectInvalidBuffers()
+    {
+        var added = RathenaPlayer.TryParseItemPickupAckPacket(FakeRathenaServer.BuildItemPickupAck(
+            index: 6, count: 2, itemId: 909, itemType: RathenaEvents.ItEtc, location: 0, refine: 0, result: 0, identified: true, damaged: false));
+        Assert.NotNull(added);
+        Assert.Equal((ushort)6, added.Index);
+        Assert.Equal((ushort)2, added.Count);
+        Assert.Equal(909u, added.ItemId);
+        Assert.Equal(RathenaEvents.ItEtc, added.ItemType);
+        Assert.Equal((byte)0, added.Result);
+        Assert.True(added.Identified);
+        Assert.False(added.Damaged);
+        Assert.Null(RathenaPlayer.TryParseItemPickupAckPacket(new byte[68]));
+        Assert.Null(RathenaPlayer.TryParseItemPickupAckPacket(new byte[69]));
+
+        var deleted = RathenaPlayer.TryParseItemDeletePacket(FakeRathenaServer.BuildItemDelete(deleteType: 1, index: 6, count: 2));
+        Assert.NotNull(deleted);
+        Assert.Equal((ushort)6, deleted.Index);
+        Assert.Equal((short)2, deleted.Count);
+        Assert.Equal((short)1, deleted.DeleteType);
+        Assert.Null(RathenaPlayer.TryParseItemDeletePacket(new byte[7]));
+        Assert.Null(RathenaPlayer.TryParseItemDeletePacket(new byte[8]));
+
+        var thrown = RathenaPlayer.TryParseItemThrowAckPacket(FakeRathenaServer.BuildItemThrowAck(index: 6, count: 1));
+        Assert.NotNull(thrown);
+        Assert.Equal((ushort)6, thrown.Index);
+        Assert.Equal((short)1, thrown.Count);
+        Assert.Equal((short)-1, thrown.DeleteType);
+        Assert.Null(RathenaPlayer.TryParseItemThrowAckPacket(new byte[5]));
+        Assert.Null(RathenaPlayer.TryParseItemThrowAckPacket(new byte[6]));
+
+        var usedOk = RathenaPlayer.TryParseUseItemAckPacket(FakeRathenaServer.BuildUseItemAck(
+            index: 2, itemId: 501, aid: 2_000_001, remainingCount: 14, ok: true));
+        Assert.NotNull(usedOk);
+        Assert.Equal((ushort)2, usedOk.Index);
+        Assert.Equal(501u, usedOk.ItemId);
+        Assert.Equal(2_000_001u, usedOk.Aid);
+        Assert.Equal((short)14, usedOk.RemainingCount);
+        Assert.True(usedOk.Ok);
+
+        var usedFail = RathenaPlayer.TryParseUseItemAckPacket(FakeRathenaServer.BuildUseItemAck(
+            index: 2, itemId: 501, aid: 2_000_001, remainingCount: 14, ok: false));
+        Assert.NotNull(usedFail);
+        Assert.False(usedFail.Ok);
+        Assert.Null(RathenaPlayer.TryParseUseItemAckPacket(new byte[14]));
+        Assert.Null(RathenaPlayer.TryParseUseItemAckPacket(new byte[15]));
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(500_001u)]
+    [InlineData(uint.MaxValue)]
+    public void HybridUidFloorItemStaysBelowDoublePrecisionLimitAndIsDisjointFromUnits(uint itemAid)
+    {
+        long uid = HybridUid.FromFloorItem(itemAid);
+        Assert.True(uid > 0 && uid < (1L << 53), $"Floor UID {uid:X} must stay strictly below 2^53");
+        Assert.True(HybridUid.IsHybrid(uid));
+        Assert.True(HybridUid.IsFloorItem(uid));
+        Assert.False(HybridUid.IsUnit(uid));
+        Assert.Equal(itemAid, HybridUid.ToItemAid(uid));
+
+        long unitUid = HybridUid.FromAid(itemAid);
+        Assert.True(HybridUid.IsUnit(unitUid));
+        Assert.False(HybridUid.IsFloorItem(unitUid));
+    }
+
+    [Theory]
+    [InlineData((ushort)2, 501u)]
+    [InlineData((ushort)105, 13041u)]
+    [InlineData((ushort)ushort.MaxValue, 0xFF_FFFFu)]
+    public void HybridUidItemGuidStaysBelowDoublePrecisionLimitAndRoundTripsSlotIndex(ushort index, uint itemId)
+    {
+        long guid = HybridUid.MakeItemGuid(index, itemId);
+        Assert.True(guid > 0 && guid < (1L << 53), $"Item GUID {guid:X} must stay strictly below 2^53");
+        Assert.True(HybridUid.IsItemGuid(guid));
+        Assert.Equal(index, HybridUid.ItemGuidIndex(guid));
+        Assert.False(HybridUid.IsItemGuid(42));
+        Assert.False(HybridUid.IsItemGuid(HybridUid.FromFloorItem(itemId)));
+    }
+
+    [Theory]
+    [InlineData(0x02u, 1)]   // EQP_HAND_R -> MainHand
+    [InlineData(0x20u, 2)]   // EQP_HAND_L -> ViceHand
+    [InlineData(0x22u, 1)]   // Two-handed weapon -> MainHand
+    [InlineData(0x10u, 3)]   // EQP_ARMOR -> Armor
+    [InlineData(0x04u, 4)]   // EQP_GARMENT -> Cloak
+    [InlineData(0x40u, 5)]   // EQP_SHOES -> Shoes
+    [InlineData(0x80u, 6)]   // EQP_ACC_L -> LeftAccessory
+    [InlineData(0x08u, 7)]   // EQP_ACC_R -> RightAccessory
+    [InlineData(0x0100u, 0)] // Headgear -> no RO3 grid
+    public void HybridInventoryGridOfMapsRo1EquipPosBitsToRo3Grids(uint wearState, int expectedGrid) =>
+        Assert.Equal(expectedGrid, HybridInventory.GridOf(wearState));
 }

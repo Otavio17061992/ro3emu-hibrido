@@ -33,9 +33,9 @@
 
 ### Phase 4: RO1 Items & Drops
 
-- [ ] **ITEM-01**: Parse rAthena floor item packets (`0x0ADD` enter, `0x00A1` disappear) and render clickable/interactable ground drops in RO3, forwarding pickup clicks to rAthena (`CZ_ITEM_PICKUP` `0x0362`).
-- [ ] **ITEM-02**: Parse rAthena inventory, weight, and zeny packets (`PACKETVER 20200401` inventory lists, `0x00A0` add, `0x00AF`/`0x07FA` remove, parameter updates for weight/zeny) and sync mapped RO1 items into the RO3 bag UI (`5009`/`5007`).
-- [ ] **ITEM-03**: Bridge RO3 item usage (`31323` `ItemUse`) to rAthena (`CZ_USE_ITEM` `0x0439`) so RO1 potions/consumables heal HP/SP and decrement quantity via rAthena.
+- [x] **ITEM-01**: Parse rAthena floor item packets (`0x0ADD` enter, `0x00A1` disappear) and render clickable/interactable ground drops in RO3, forwarding pickup clicks to rAthena (`CZ_ITEM_PICKUP` `0x0362`).
+- [x] **ITEM-02**: Parse rAthena inventory, weight, and zeny packets (`PACKETVER 20200401` inventory lists, `0x00A0` add, `0x00AF`/`0x07FA` remove, parameter updates for weight/zeny) and sync mapped RO1 items into the RO3 bag UI (`5009`/`5007`).
+- [x] **ITEM-03**: Bridge RO3 item usage (`31323` `ItemUse`) to rAthena (`CZ_USE_ITEM` `0x0439`) so RO1 potions/consumables heal HP/SP and decrement quantity via rAthena.
 
 ### Phase 5: RO1 NPCs & Dialogues
 
@@ -65,9 +65,9 @@
 | COMB-03 | Phase 2 | Claude + Gemini (tests) | Complete (02-01, 02-02, 02-03) |
 | PROG-01 | Phase 3 | Claude (packet/sync contract) + Gemini (wiring/tests) | Complete (03-01, 03-02, 03-03) |
 | PROG-02 | Phase 3 | Claude + Gemini | Complete (03-01, 03-02, 03-03) |
-| ITEM-01 | Phase 4 | Claude (ground-drop visual/click design + packets) | Pending |
-| ITEM-02 | Phase 4 | Claude (inventory packets) + Gemini (item mapping table) | Pending |
-| ITEM-03 | Phase 4 | Gemini / Claude | Pending |
+| ITEM-01 | Phase 4 | Claude (ground-drop visual/click design + packets) | Complete (04-01, 04-02, 04-03, 04-04) |
+| ITEM-02 | Phase 4 | Claude (inventory packets) + Gemini (item mapping table) | Complete (04-01, 04-02, 04-03, 04-04) |
+| ITEM-03 | Phase 4 | Gemini / Claude | Complete (04-01, 04-02, 04-03, 04-04) |
 | NPC-01 | Phase 5 | Claude (NPC click hook & `INpcInteractionHandler`) | Pending |
 | NPC-02 | Phase 5 | Claude (mandatory: `Ro3Emu.ClientHooks` dynamic dialog UI) | Pending |
 | NPC-03 | Phase 5 | Claude (Kafra/shop packets) + Gemini (tests/docs) | Pending |

@@ -25,6 +25,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     private readonly Channel<bool> _loadEndAcks = Channel.CreateUnbounded<bool>();
     private readonly Channel<(ushort StatusType, byte Amount)> _statusUps = Channel.CreateUnbounded<(ushort StatusType, byte Amount)>();
     private readonly Channel<string> _chats = Channel.CreateUnbounded<string>();
+    private readonly Channel<uint> _pickups = Channel.CreateUnbounded<uint>();
+    private readonly Channel<(ushort Index, uint Aid)> _itemUses = Channel.CreateUnbounded<(ushort Index, uint Aid)>();
     private readonly SemaphoreSlim _mapSendLock = new(1, 1);
 
     private readonly Task _loginLoop;
@@ -43,6 +45,7 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     public string CharName { get; set; } = "HybridHero";
     public int CharBaseLevel { get; set; } = 1;
     public int CharJobLevel { get; set; } = 1;
+    public int CharMoney { get; set; }
     public string StartMap { get; set; } = "prontera.gat";
     public int StartX { get; set; } = 150;
     public int StartY { get; set; } = 186;
@@ -76,6 +79,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x008E -1",
             "0x0091 22",
             "0x0095 30",
+            "0x00A1 6",
+            "0x00AF 6",
             "0x00B0 8",
             "0x00B1 8",
             "0x00B2 3",
@@ -89,31 +94,36 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x013A 4",
             "0x0141 14",
             "0x0148 8",
-            "0x00B0 8",
-            "0x00B1 8",
-            "0x00B2 3",
-            "0x00B3 3",
-            "0x0139 16",
-            "0x013A 4",
-            "0x0148 8",
             "0x0195 102",
             "0x019B 10",
+            "0x01C8 15",
             "0x02C1 -1",
             "0x035F 5",
             "0x0360 6",
+            "0x0362 6",
             "0x0368 6",
             "0x0437 7",
+            "0x0439 8",
+            "0x07FA 8",
             "0x08C8 34",
             "0x0977 14",
+            "0x0999 11",
+            "0x099A 9",
             "0x09FD -1",
             "0x09FE -1",
             "0x09FF -1",
             "0x0A18 14",
             "0x0A30 106",
+            "0x0A37 69",
             "0x0AC4 -1",
             "0x0AC5 156",
             "0x0ACB 12",
-            "0x0ADF 58"));
+            "0x0ADD 24",
+            "0x0ADF 58",
+            "0x0B08 -1",
+            "0x0B09 -1",
+            "0x0B0A -1",
+            "0x0B0B 4"));
 
         File.WriteAllText(Path.Combine(rathenaDir, "map_calibration.json"), """
             {
@@ -140,6 +150,8 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         using var cts = new CancellationTokenSource(timeout);
         return await _attacks.Reader.ReadAsync(cts.Token);
     }
+
+    public bool TryReadAttack(out (uint TargetAid, byte Action) attack) => _attacks.Reader.TryRead(out attack);
 
     public async Task<byte> WaitForRestartAsync(TimeSpan timeout)
     {
@@ -168,6 +180,22 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     }
 
     public bool TryReadChat(out string line) => _chats.Reader.TryRead(out line!);
+
+    public async Task<uint> WaitForPickupAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _pickups.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadPickup(out uint itemAid) => _pickups.Reader.TryRead(out itemAid);
+
+    public async Task<(ushort Index, uint Aid)> WaitForUseItemAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _itemUses.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadUseItem(out (ushort Index, uint Aid) use) => _itemUses.Reader.TryRead(out use);
 
     public async Task SendRawAsync(byte[] bytes)
     {
@@ -271,6 +299,38 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
 
     public Task SendColoredChatReplyAsync(string text, uint aid = 0, uint color = 0xFFFFFF) =>
         SendRawAsync(BuildColoredChatReply(text, aid, color));
+
+    public Task SendFloorItemAsync(uint itemAid, uint itemId, short x, short y, short count = 1, ushort viewType = RathenaEvents.ItEtc,
+        bool identified = true, byte subX = 6, byte subY = 6, bool showDropEffect = false, ushort dropEffectMode = 0) =>
+        SendRawAsync(BuildFloorItem(itemAid, itemId, x, y, count, viewType, identified, subX, subY, showDropEffect, dropEffectMode));
+
+    public Task SendFloorItemDisappearAsync(uint itemAid) =>
+        SendRawAsync(BuildFloorItemDisappear(itemAid));
+
+    public Task SendInventoryStartAsync(byte invType = RathenaEvents.InvTypeInventory, string name = "") =>
+        SendRawAsync(BuildInventoryStart(invType, name));
+
+    public Task SendInventoryNormalListAsync(byte invType, IReadOnlyList<RathenaNormalItem> items) =>
+        SendRawAsync(BuildInventoryNormalList(invType, items));
+
+    public Task SendInventoryEquipListAsync(byte invType, IReadOnlyList<RathenaEquipItem> items) =>
+        SendRawAsync(BuildInventoryEquipList(invType, items));
+
+    public Task SendInventoryEndAsync(byte invType = RathenaEvents.InvTypeInventory, byte flag = 0) =>
+        SendRawAsync(BuildInventoryEnd(invType, flag));
+
+    public Task SendItemPickupAckAsync(ushort index, ushort count, uint itemId, byte itemType, uint location = 0, byte refine = 0,
+        byte result = 0, bool identified = true, bool damaged = false) =>
+        SendRawAsync(BuildItemPickupAck(index, count, itemId, itemType, location, refine, result, identified, damaged));
+
+    public Task SendItemDeleteAsync(short deleteType, ushort index, short count) =>
+        SendRawAsync(BuildItemDelete(deleteType, index, count));
+
+    public Task SendItemThrowAckAsync(ushort index, short count) =>
+        SendRawAsync(BuildItemThrowAck(index, count));
+
+    public Task SendUseItemAckAsync(ushort index, uint itemId, uint aid, short remainingCount, bool ok = true) =>
+        SendRawAsync(BuildUseItemAck(index, itemId, aid, remainingCount, ok));
 
     // ---- PACKETVER 20200401 builders ----
 
@@ -543,6 +603,134 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         return p;
     }
 
+    public static byte[] BuildFloorItem(uint itemAid, uint itemId, short x, short y, short count = 1, ushort viewType = RathenaEvents.ItEtc,
+        bool identified = true, byte subX = 6, byte subY = 6, bool showDropEffect = false, ushort dropEffectMode = 0)
+    {
+        byte[] p = Pkt.Make(24, 0x0ADD);
+        Pkt.W32(p, 2, itemAid);
+        Pkt.W32(p, 6, itemId);
+        Pkt.W16(p, 10, viewType);
+        p[12] = (byte)(identified ? 1 : 0);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(13), x);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(15), y);
+        p[17] = subX;
+        p[18] = subY;
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(19), count);
+        p[21] = (byte)(showDropEffect ? 1 : 0);
+        Pkt.W16(p, 22, dropEffectMode);
+        return p;
+    }
+
+    public static byte[] BuildFloorItemDisappear(uint itemAid)
+    {
+        byte[] p = Pkt.Make(6, 0x00A1);
+        Pkt.W32(p, 2, itemAid);
+        return p;
+    }
+
+    public static byte[] BuildInventoryStart(byte invType = RathenaEvents.InvTypeInventory, string name = "")
+    {
+        byte[] nameBytes = Encoding.ASCII.GetBytes(name);
+        byte[] p = Pkt.Make(5 + nameBytes.Length, 0x0B08);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        p[4] = invType;
+        nameBytes.CopyTo(p, 5);
+        return p;
+    }
+
+    public static byte[] BuildInventoryNormalList(byte invType, IReadOnlyList<RathenaNormalItem> items)
+    {
+        const int Stride = 34;
+        byte[] p = Pkt.Make(5 + items.Count * Stride, 0x0B09);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        p[4] = invType;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int o = 5 + i * Stride;
+            var item = items[i];
+            Pkt.W16(p, o, item.Index);
+            Pkt.W32(p, o + 2, item.ItemId);
+            p[o + 6] = item.ItemType;
+            BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(o + 7), item.Count);
+            Pkt.W32(p, o + 9, item.WearState);
+            p[o + 33] = (byte)(item.Identified ? 1 : 0);
+        }
+        return p;
+    }
+
+    public static byte[] BuildInventoryEquipList(byte invType, IReadOnlyList<RathenaEquipItem> items)
+    {
+        const int Stride = 67;
+        byte[] p = Pkt.Make(5 + items.Count * Stride, 0x0B0A);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        p[4] = invType;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int o = 5 + i * Stride;
+            var item = items[i];
+            Pkt.W16(p, o, item.Index);
+            Pkt.W32(p, o + 2, item.ItemId);
+            p[o + 6] = item.ItemType;
+            Pkt.W32(p, o + 7, item.Location);
+            Pkt.W32(p, o + 11, item.WearState);
+            p[o + 15] = item.Refine;
+            p[o + 66] = (byte)((item.Identified ? 1 : 0) | (item.Damaged ? 2 : 0));
+        }
+        return p;
+    }
+
+    public static byte[] BuildInventoryEnd(byte invType = RathenaEvents.InvTypeInventory, byte flag = 0)
+    {
+        byte[] p = Pkt.Make(4, 0x0B0B);
+        p[2] = invType;
+        p[3] = flag;
+        return p;
+    }
+
+    public static byte[] BuildItemPickupAck(ushort index, ushort count, uint itemId, byte itemType, uint location = 0, byte refine = 0,
+        byte result = 0, bool identified = true, bool damaged = false)
+    {
+        byte[] p = Pkt.Make(69, 0x0A37);
+        Pkt.W16(p, 2, index);
+        Pkt.W16(p, 4, count);
+        Pkt.W32(p, 6, itemId);
+        p[10] = (byte)(identified ? 1 : 0);
+        p[11] = (byte)(damaged ? 1 : 0);
+        p[12] = refine;
+        Pkt.W32(p, 29, location);
+        p[33] = itemType;
+        p[34] = result;
+        return p;
+    }
+
+    public static byte[] BuildItemDelete(short deleteType, ushort index, short count)
+    {
+        byte[] p = Pkt.Make(8, 0x07FA);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(2), deleteType);
+        Pkt.W16(p, 4, index);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(6), count);
+        return p;
+    }
+
+    public static byte[] BuildItemThrowAck(ushort index, short count)
+    {
+        byte[] p = Pkt.Make(6, 0x00AF);
+        Pkt.W16(p, 2, index);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(4), count);
+        return p;
+    }
+
+    public static byte[] BuildUseItemAck(ushort index, uint itemId, uint aid, short remainingCount, bool ok = true)
+    {
+        byte[] p = Pkt.Make(15, 0x01C8);
+        Pkt.W16(p, 2, index);
+        Pkt.W32(p, 4, itemId);
+        Pkt.W32(p, 8, aid);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(12), remainingCount);
+        p[14] = (byte)(ok ? 1 : 0);
+        return p;
+    }
+
     public static void WriteMoveData(byte[] b, int o, int fx, int fy, int tx, int ty)
     {
         b[o] = (byte)(fx >> 2);
@@ -608,6 +796,7 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                 byte[] page = Pkt.Make(4 + 155, 0x099D);
                 Pkt.W16(page, 2, (ushort)page.Length);
                 Pkt.W32(page, 4, CharId);
+                BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(4 + 12), CharMoney);
                 BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(4 + 24), CharJobLevel);
                 Pkt.W16(page, 4 + 64, 0); // Novice
                 Pkt.W16(page, 4 + 72, (ushort)CharBaseLevel);
@@ -683,6 +872,15 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                 case 0x0437: // CZ_REQUEST_ACT2 (7B total: 2 id + 4 targetAid + 1 action)
                     byte[] act = await ReadExactAsync(stream, 5, _cts.Token);
                     _attacks.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(act.AsSpan(0, 4)), act[4]));
+                    break;
+                case 0x0362: // CZ_ITEM_PICKUP2 (6B total: 2 id + 4 itemAid)
+                    byte[] pick = await ReadExactAsync(stream, 4, _cts.Token);
+                    _pickups.Writer.TryWrite(BinaryPrimitives.ReadUInt32LittleEndian(pick));
+                    break;
+                case 0x0439: // CZ_USE_ITEM2 (8B total: 2 id + 2 index + 4 aid)
+                    byte[] use = await ReadExactAsync(stream, 6, _cts.Token);
+                    _itemUses.Writer.TryWrite((BinaryPrimitives.ReadUInt16LittleEndian(use.AsSpan(0, 2)),
+                        BinaryPrimitives.ReadUInt32LittleEndian(use.AsSpan(2, 4))));
                     break;
                 case 0x00B2: // CZ_RESTART (3B total: 2 id + 1 type)
                     byte[] rst = await ReadExactAsync(stream, 1, _cts.Token);
