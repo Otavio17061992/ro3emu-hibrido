@@ -96,11 +96,19 @@ public sealed partial class FunctionService
     private static readonly HashSet<long> HybridAlwaysOpen =
         [10, 22, 2202, 24, 630318, 2401, 2402, 2403, 2404, 2405, 2406, 2407, 2408, 2409, 2410, 4501, 4505, 45, 4502, 2003];
 
+    /// <summary>Hybrid: closed even when the table or the GM preset would open them. 601 Novice Guide (FunctionConfig
+    /// _iEntrance 2) is RO3's tutorial companion; the client shows it as the floating Bobo (PendantConfig 60001
+    /// "Novice Guide", type 9) beside the player (inferred), which has no place in RO1 play.</summary>
+    private static readonly HashSet<long> HybridClosed = [NoviceGuideFunction];
+
+    public const int NoviceGuideFunction = 601;
+
     /// <summary>Hybrid: enabled by Rathena.HybridSync only when RathenaLink.Enabled is true.</summary>
     public bool HybridMode { get; set; }
 
     public bool IsOpen(GameSession session, long functionId)
     {
+        if (HybridMode && HybridClosed.Contains(functionId)) return false;
         if (session.Profile.GmAllFunctionsOpen) return true; // GM panel openallfunc (GmCommands.Presets)
         if (HybridMode && HybridAlwaysOpen.Contains(functionId)) return true;
         // Function 1003 has parent 10 and delivered-task gate 10103160.

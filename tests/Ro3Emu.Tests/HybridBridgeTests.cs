@@ -106,6 +106,9 @@ public sealed class HybridBridgeTests
             using var resyncExpected = bot.Inbox.Expect(e => e.IsGame(GameAoiSink.SyncAoiView)
                 && AoIViewChangeData.Parser.ParseFrom(e.Body).Bases.Any(b => b.Uuid == (ulong)poringUid));
             var session = server.Session(bot);
+            session.Profile.GmAllFunctionsOpen = true;
+            Assert.False(server.Service<FunctionService>().IsOpen(session, FunctionService.NoviceGuideFunction)); // no RO3 Bobo guide
+            session.Profile.GmAllFunctionsOpen = false;
             await server.OnLoopAsync(() => server.Service<SceneService>().ResyncAsync(session, () => true));
             var resyncView = AoIViewChangeData.Parser.ParseFrom((await resyncExpected.WaitAsync(TestServer.DefaultWait)).Body);
             Assert.Contains(resyncView.Bases, b => b.Uuid == (ulong)poringUid);
