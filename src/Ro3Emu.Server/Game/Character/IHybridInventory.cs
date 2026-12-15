@@ -24,4 +24,11 @@ public interface IHybridInventory
 
     /// <summary>31323 / 31337: uses an rAthena item (CZ_USE_ITEM2); the result code, or null for a native session.</summary>
     Task<int?> TryUseItemAsync(GameSession s, ItemUseReq req, bool reply);
+
+    /// <summary>31400: wears or takes off an rAthena item; true when hybrid took the request (the reply follows rAthena's answer).</summary>
+    Task<bool> TryEquipAsync(GameSession s, EquipItemOprReq req);
+
+    /// <summary>31327 (dismantle): RO1 has none, so the items are dropped on the ground in rAthena; the result code, or null
+    /// for a native session.</summary>
+    int? TryDropItems(GameSession s, IEnumerable<KeyValuePair<long, int>> items);
 }

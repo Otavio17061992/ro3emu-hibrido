@@ -224,6 +224,7 @@ public sealed partial class HybridInventory
         if (change.ForceItemsResync) s.Synced.Remove(CharacterService.ItemsSync);
         if (change.Items || change.ForceItemsResync) await character.SyncItemsAsync(s);
         if (change.Equip) await character.SyncEquipmentAsync(s);
+        foreach (var reply in change.EquipReplies) await s.SendGameAsync(CharacterService.EquipItemOpr, reply); // after the 5007 change
         if (s.SceneLoading) return;
         if (change.Pickups.Count > 0)
         {

@@ -216,15 +216,7 @@ public sealed partial class CharacterInventoryService
     /// </summary>
     public async Task EquipAsync(GameSession session, EquipItemOprReq req)
     {
-        if (character.HybridItems?.OwnsInventory(session) == true)
-        {
-            // rAthena's gear is worn through rAthena (CZ_REQ_WEAR_EQUIP), not yet bridged
-            await session.SendGameAsync(EquipItemOpr, new EquipItemOprResp
-            {
-                Result = ErrorCodes.FeatureUnavailable, Opr = req.Opr, Pos = req.Pos, ItemGUID = req.ItemGUID,
-            });
-            return;
-        }
+        if (character.HybridItems is { } hybrid && await hybrid.TryEquipAsync(session, req)) return; // rAthena's gear: worn through rAthena
         using var _ = await LockAsync(session);
         var staged = session.Items.Select(i => i.Clone()).ToList();
         var item = staged.FirstOrDefault(i => i.Guid == req.ItemGUID);

@@ -73,9 +73,10 @@ public sealed partial class HybridInventory(
     {
         public bool Items, Equip, ForceItemsResync;
         public List<(int Entry, int Count)> Pickups { get; } = [];
+        public List<EquipItemOprResp> EquipReplies { get; } = [];
         public string? Notice;
 
-        public bool Any => Items || Equip || Pickups.Count > 0 || Notice != null;
+        public bool Any => Items || Equip || Pickups.Count > 0 || EquipReplies.Count > 0 || Notice != null;
     }
 
     private readonly Dictionary<string, AccountInventory> _states = new(StringComparer.OrdinalIgnoreCase);
@@ -90,7 +91,11 @@ public sealed partial class HybridInventory(
 
     public bool OwnsInventory(GameSession s) => s.Account is { } acc && link.Player(acc) != null;
 
-    public void Clear(string account) => _states.Remove(account);
+    public void Clear(string account)
+    {
+        _states.Remove(account);
+        _pendingEquips.Remove(account);
+    }
 
     /// <summary>A drop of <paramref name="scene"/> may be sent now: the session stands on it, loaded, and takes messages.</summary>
     private static bool Live(GameSession s, long scene) => scene == s.SceneEntry && !s.SceneLoading && s.ReceivesMessages;

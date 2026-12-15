@@ -114,3 +114,35 @@ Worn headgear has no RO3 grid and is left out.
 - **Cart and storage:** invType 1 or 2 lists must not change 5009.
 - **Non-hybrid servers:** `CharacterService.HybridItems` stays null.
 - **Native item use:** `UseOwnItemAsync` holds the old logic, so the native item-use tests cover it unchanged.
+
+## Addendum (after live test): equip, unequip and dismantle bridged
+
+Asked for by the user after a live test, in which the equipment window could not wear the dropped dagger or shirt.
+
+**31400 equip / unequip** (`HybridInventory.Gear.cs`)
+- Requests go to rAthena:
+  - equip: `CZ_REQ_WEAR_EQUIP` 0x0998 (8 bytes: index, uint32 position). The position is the grid's equip bit when the piece allows it, else the piece's own location.
+  - unequip: `CZ_REQ_TAKEOFF_EQUIP` 0x00AB (4 bytes: index).
+- `EquipItemOprResp` is sent **after** rAthena answers, via the new events:
+  - `EquipAckEvent` (0x0999, result 0 = ok; 1 is FAILLEVEL → `ErrLevelNeed`, 2 is FAIL → `ErrJobNeed`);
+  - `UnequipAckEvent` (0x099A, flag 0 = ok).
+- Each ack sets the slot's `WearState`, and 5009/5007 go out before the reply.
+- Immediate refusals:
+  - `ItemMissing` (stale guid);
+  - `NotEquipment` (an RO1 non-equipment slot);
+  - `Parameter` (equipping a worn piece or taking off one in the bag);
+  - `UseWhileDead`.
+
+**31327 dismantle**
+- RO1 has no dismantling, so `EquipmentService.DecomposeAsync` asks `IHybridInventory.TryDropItems`, which sends `CZ_ITEM_THROW` 0x0363 (index, amount) for each stack.
+- rAthena answers 0x00AF (the bag shrinks) and 0x0ADD (the item lies on the ground and can be picked up again).
+- Worn pieces → `ItemMissing`; nothing to drop → `NothingToDismantle`.
+
+**Other changes**
+- `IHybridInventory` gained `TryEquipAsync` and `TryDropItems`.
+- `RathenaPlayer` gained `EquipItem`, `UnequipItem` and `DropItem`, plus the parsers `TryParseEquipAckPacket` and `TryParseUnequipAckPacket`.
+
+**For 04-04:** `HybridInventoryTests.PotionUseVia31323...` still expects 31400 to answer `FeatureUnavailable`. Equipping a Jellopy now answers `NotEquipment` (659); 31335 cart transfer still answers `FeatureUnavailable`. Please also add:
+- an equip test: 31400 → fake server sees 0x0998; the fake server answers 0x0999 result 0 → client gets 5007 with the piece, then `EquipItemOprResp` result 0;
+- an unequip test: 0x00AB / 0x099A;
+- a dismantle test: 31327 → 0x0363.

@@ -65,6 +65,41 @@ public sealed partial class RathenaPlayer
         Send(p);
     }
 
+    /// <summary>
+    /// Wears an inventory item: CZ_REQ_WEAR_EQUIP 0x0998, 8 bytes, index 2, position 4 (packets.hpp PACKET_CZ_REQ_WEAR_EQUIP,
+    /// PACKETVER >= 20120925). pc_equipitem keeps the bits of <paramref name="position"/> the item allows (one hand or
+    /// accessory side). rAthena answers 0x0999, after a 0x099A for whatever it took off.
+    /// </summary>
+    public void EquipItem(ushort index, uint position)
+    {
+        if (!Alive) return;
+        var p = Pkt.Make(8, 0x0998);
+        Pkt.W16(p, 2, index);
+        Pkt.W32(p, 4, position);
+        Send(p);
+    }
+
+    /// <summary>Takes off a worn item: CZ_REQ_TAKEOFF_EQUIP 0x00AB, 4 bytes, index 2 (<c>parseable_packet(0x00ab,4,clif_parse_UnequipItem,2)</c>).
+    /// rAthena answers 0x099A.</summary>
+    public void UnequipItem(ushort index)
+    {
+        if (!Alive) return;
+        var p = Pkt.Make(4, 0x00AB);
+        Pkt.W16(p, 2, index);
+        Send(p);
+    }
+
+    /// <summary>Drops items on the ground: CZ_ITEM_THROW 0x0363, 6 bytes, index 2, amount 4
+    /// (<c>parseable_packet(0x0363,6,clif_parse_DropItem,2,4)</c>). rAthena answers ZC_ITEM_THROW_ACK 0x00AF and the floor item 0x0ADD.</summary>
+    public void DropItem(ushort index, ushort amount)
+    {
+        if (!Alive || amount == 0) return;
+        var p = Pkt.Make(6, 0x0363);
+        Pkt.W16(p, 2, index);
+        Pkt.W16(p, 4, amount);
+        Send(p);
+    }
+
     private void SendPickup(uint itemAid)
     {
         var p = Pkt.Make(6, 0x0362); // CZ_ITEM_PICKUP2
@@ -105,6 +140,8 @@ public sealed partial class RathenaPlayer
             0x07FA => TryParseItemDeletePacket(d),
             0x00AF => TryParseItemThrowAckPacket(d),
             0x01C8 => TryParseUseItemAckPacket(d),
+            0x0999 => TryParseEquipAckPacket(d),
+            0x099A => TryParseUnequipAckPacket(d),
             _ => null,
         };
         switch (ev)
@@ -208,4 +245,12 @@ public sealed partial class RathenaPlayer
     internal static ItemUsedAckEvent? TryParseUseItemAckPacket(byte[] d) =>
         d.Length < 15 || Pkt.U16(d, 0) != 0x01C8 ? null
             : new ItemUsedAckEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), Pkt.U32(d, 8), Pkt.I16(d, 12), d[14] != 0);
+
+    /// <summary>ZC_REQ_WEAR_EQUIP_ACK 0x0999: index 2, wearLocation 4, sprite 8, result 10.</summary>
+    internal static EquipAckEvent? TryParseEquipAckPacket(byte[] d) =>
+        d.Length < 11 || Pkt.U16(d, 0) != 0x0999 ? null : new EquipAckEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), d[10]);
+
+    /// <summary>ZC_REQ_TAKEOFF_EQUIP_ACK 0x099A: index 2, wearLocation 4, flag 8 (0 = ok).</summary>
+    internal static UnequipAckEvent? TryParseUnequipAckPacket(byte[] d) =>
+        d.Length < 9 || Pkt.U16(d, 0) != 0x099A ? null : new UnequipAckEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), d[8] == 0);
 }

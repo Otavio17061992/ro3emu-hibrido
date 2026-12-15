@@ -178,6 +178,8 @@ public sealed partial class HybridSync(
             case InventoryItemRemovedEvent e: inventory.ApplyItemRemoved(account, e, change); break;
             case ItemUsedAckEvent e: inventory.ApplyItemUsed(account, e, change); break;
             case InventoryParamChangedEvent e: inventory.ApplyInventoryParam(account, e, change); break;
+            case EquipAckEvent e: inventory.ApplyEquipAck(account, e, change); break;
+            case UnequipAckEvent e: inventory.ApplyUnequipAck(account, e, change); break;
             default: return false;
         }
         return true;

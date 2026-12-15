@@ -384,6 +384,12 @@ public sealed partial class EquipmentService
     /// </summary>
     public async Task DecomposeAsync(GameSession session, ItemDecomposeReq req)
     {
+        if (_character.HybridItems?.TryDropItems(session, req.DecomposeItem) is { } dropped)
+        {
+            // rAthena's items: RO1 has no dismantling, they go on the ground (Rathena.HybridInventory.TryDropItems)
+            await session.SendGameAsync(ItemDecompose, new ItemDecomposeResp { Result = dropped });
+            return;
+        }
         using var _ = await CharacterService.Lock(session);
         var gains = new Dictionary<int, long>();
         var instances = new Dictionary<long, int>();

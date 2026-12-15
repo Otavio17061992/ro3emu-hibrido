@@ -238,3 +238,16 @@ public sealed record ItemUsedAckEvent(ushort Index, uint ItemId, uint Aid, short
 
 /// <summary>Zeny (0x00B1 SP_ZENY), weight or weight limit (0x00B0 SP_WEIGHT / SP_MAXWEIGHT, in tenths).</summary>
 public sealed record InventoryParamChangedEvent(ushort VarId, int Value) : RathenaEvent;
+
+/// <summary>
+/// ZC_REQ_WEAR_EQUIP_ACK 0x0999, 11 bytes (clif.cpp clif_equipitemack): index 2, wearLocation 4 (uint32), wItemSpriteNumber 8,
+/// result 10. Result 0 is ITEM_EQUIP_ACK_OK since PACKETVER 20121205 (clif.hpp clif_equipitemack_flag: FAILLEVEL 1, FAIL 2).
+/// </summary>
+public sealed record EquipAckEvent(ushort Index, uint Location, byte Result) : RathenaEvent
+{
+    public const byte Ok = 0, FailLevel = 1, Fail = 2;
+}
+
+/// <summary>ZC_REQ_TAKEOFF_EQUIP_ACK 0x099A, 9 bytes (clif.cpp clif_unequipitemack): index 2, wearLocation 4 (uint32), flag 8,
+/// which is 0 on success since PACKETVER 20110824 (the function inverts it).</summary>
+public sealed record UnequipAckEvent(ushort Index, uint Location, bool Ok) : RathenaEvent;
