@@ -103,13 +103,14 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: Mandatory lead for `src/Ro3Emu.ClientHooks` dynamic dialog UI hook and rAthena NPC/shop/storage packets.
   - **Gemini**: Packet fixture tests, NPC/shop mapping data, documentation.
-**Plans:** 4 plans
+**Plans:** 5 plans
 
 Plans:
-- [ ] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (`^RRGGBB` + colon-menu parser), `HybridItemMap.ResolveName` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
-- [ ] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + pure `TryParse*` parsers (`**Executor:** claude`)
-- [ ] 05-03-PLAN.md — `HybridWorldMirror.TryGetNpc`, `HybridInventory.GetBagSlotsSnapshot`, `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine + auto-close), `HybridSync` wiring, and `Ro3Emu.ClientHooks` (`ServerImAdapter`, `LuaPatches` `Action 53`/`39` guard, `Ro1NpcUi`) with live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
-- [ ] 05-04-PLAN.md — `FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests` parser tests, `HybridNpcTests` loopback suite (`NPC-01`..`NPC-03` + non-hybrid isolation), full CI verification, and Phase 5 closure (`**Executor:** gemini`)
+- [ ] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (top-level sealed DTOs, `long Zeny`, `‹`/`›` + `^RRGGBB` converter, 1-based colon-menu parser), `HybridItemMap.ResolveName(int, GameData?)` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
+- [ ] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + length-clamped `Encoding.Latin1` pure `TryParse*` parsers (`**Executor:** claude`)
+- [ ] 05-03-PLAN.md — Server `HybridWorldMirror.TryGetNpc` (`CleanNpcName`), `HybridInventory.GetBagSlotsSnapshot` (`WearState != 0`), `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine, `CloseSession` & `CloseAndPublishAsync`), and `HybridSync` wiring (`invType == 2` routing, 11 deps) (`**Executor:** claude`)
+- [ ] 05-04-PLAN.md — `Ro3Emu.ClientHooks` (`ServerImAdapter` `77020`/`77021`, `LuaPatches` `Action 53`/`39` hybrid guard, `Ro1NpcUi` Dialog/Shop/Storage overlay, optional `HybridCombat.NpcLocked`) and live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
+- [ ] 05-05-PLAN.md — `FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests` parser tests, `HybridNpcTests` loopback suite (`NPC-01`..`NPC-03` + non-hybrid isolation), `AnalyzerBaseline` & full CI verification, and Phase 5 closure (`**Executor:** gemini`)
 
 ### Phase 6: RO1 Skills
 **Goal**: Cast active RO1 skills directly from the F1–F12 top hotbar with rAthena cast times, SP costs, cooldowns, and effects.
@@ -146,6 +147,6 @@ Plans:
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 4/4 | Complete | 2026-12-14 |
-| 5. RO1 NPCs & Dialogues | 0/4 | Planned | - |
+| 5. RO1 NPCs & Dialogues | 0/5 | Planned | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
 | 7. RO1 Equipment Window (Alt+E) | 0/4 | Not started | - |
