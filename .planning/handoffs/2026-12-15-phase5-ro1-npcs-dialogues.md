@@ -1,6 +1,6 @@
 # Handoff: Phase 5 — RO1 NPCs, Dialogues, Shops & Kafra Storage (`05-02`, `05-03`, `05-04`)
 
-Status: pendente
+Status: feito (código) — teste ao vivo em Prontera pendente com o usuário
 
 ## Fase e planos
 - **Fase:** `05-ro1-npcs-dialogues` (`NPC-01`, `NPC-02`, `NPC-03`)
@@ -45,3 +45,11 @@ Implementar a ponte completa de NPCs do rAthena (`0x0090` clique, diálogos/menu
 2. `dotnet build src/Ro3Emu.Server/Ro3Emu.Server.csproj -c Release` (0 warnings), `dotnet build src/Ro3Emu.ClientHooks/Ro3Emu.ClientHooks.csproj -c Release -p:ClientManaged=C:\Games\Ragnarok3\ro3_Data\Managed` (0 erros/novos avisos), `CodeShapeTests`, `HookOrderTests`, testes híbridos existentes e `dotnet format whitespace --verify-no-changes` limpos.
 3. Smoke test ao vivo em Prontera: Kafra (save, teleporte com auto-close, armazém depositar/retirar/fechar), Curandeira (recuperação de HP/SP) e Loja (compra e venda) funcionando sem abrir diálogo nativo do RO3.
 4. Atualizar este handoff para `Status: feito` com hashes dos commits e resumo do que foi verificado, e avisar o usuário para voltar ao Gemini (`05-05-PLAN.md` — testes loopback e fechamento da Fase 5).
+
+## Resultado (Claude, 2026-12-15)
+- **05-02** `5917332`: pacotes rAthena de NPC/loja/armazém (A1–A4 verificados no código rAthena; detalhes em `05-02-SUMMARY.md`).
+- **05-03** `6ad11d1`: `HybridNpc` no servidor (diálogo, loja, armazém) ligado ao `HybridSync`.
+- **05-04** `85dfef6`: `Ro1NpcUi` no cliente, 77020/77021 no `ServerImAdapter`, resposta 32700 silenciosa (código 167) + `HybridNpcGuard` em Lua, correção do `CloseAll` reenviando janelas ainda abertas, `prebuilt/client` + stamp atualizados.
+- **A5** verificado (32700). **A6/A8** implementados mas inferidos; **A7** depende do teste ao vivo. Ver `05-04-SUMMARY.md` (inclui os valores exatos para a suíte `05-05`).
+- Testes `Category!=Slow`: 1992 ok; 1 falha de tempo (`PositionPersistenceTests`) que passa sozinha.
+- Próximo: Gemini executa `05-05-PLAN.md`.
