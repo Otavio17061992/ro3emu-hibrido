@@ -96,6 +96,7 @@ public sealed partial class HybridSync(
         public HybridLifeChange Life;
         public HybridProgression.ProgressionChange Progression { get; } = new();
         public HybridInventory.InventoryChange Inventory { get; } = new();
+        public HybridNpc.NpcChange Npc { get; } = new();
     }
 
     /// <summary>
@@ -111,6 +112,8 @@ public sealed partial class HybridSync(
         var batch = new HybridTickBatch();
         var self = new SelfChange { WarpPending = events.Exists(static e => e is PlayerWarpedEvent) };
         foreach (var ev in events) Dispatch(session, account, player, ev, batch, self);
+        if (self.Inventory.Items) bridges.Npc.OnBagChanged(account, self.Npc);
+        if (self.Life == HybridLifeChange.Died || self.Warp != null) bridges.Npc.CloseSession(account, self.Npc);
         bridges.Mirror.TickMovementCompletion(session, batch);
         bridges.Mirror.TickCorpses(session, batch);
         if (!batch.IsEmpty) loop.PostOwned(session, () => bridges.Mirror.SendBatchAsync(session, batch), "hybrid aoi");
@@ -118,6 +121,7 @@ public sealed partial class HybridSync(
             loop.PostOwned(session, () => bridges.Combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
         if (self.Progression.Any) loop.PostOwned(session, () => bridges.Progression.PublishAsync(session, self.Progression), "hybrid progression");
         if (self.Inventory.Any) loop.PostOwned(session, () => bridges.Inventory.PublishAsync(session, self.Inventory), "hybrid inventory");
+        if (self.Npc.Any) loop.PostOwned(session, () => bridges.Npc.PublishAsync(session, self.Npc), "hybrid npc");
         if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
     }
 
@@ -138,6 +142,7 @@ public sealed partial class HybridSync(
                 bridges.Combat.Clear(account);
                 bridges.Progression.Clear(account);
                 bridges.Inventory.Clear(account);
+                bridges.Npc.CloseSession(account, self.Npc);
                 LogDisconnected(log, account, d.Reason);
                 break;
             case ActionPerformedEvent act: bridges.Combat.ApplyAction(session, account, player, act, batch); break;
@@ -158,7 +163,9 @@ public sealed partial class HybridSync(
             case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
             case ChatReplyEvent reply: loop.PostOwned(session, () => GmCommands.ReplyAsync(session, reply.Text), "hybrid chat"); break;
             default:
-                if (!DispatchItem(session, account, ev, batch, self.Inventory)) bridges.Mirror.Apply(session, ev, batch);
+                // NPC events and the storage lists (invType 2) first: the bag ignores lists of other types
+                if (!bridges.Npc.Apply(account, ev, self.Npc) && !DispatchItem(session, account, ev, batch, self.Inventory))
+                    bridges.Mirror.Apply(session, ev, batch);
                 break;
         }
     }
@@ -221,6 +228,7 @@ public sealed partial class HybridSync(
         bridges.Combat.Clear(account);
         bridges.Progression.Clear(account);
         bridges.Inventory.Clear(account);
+        bridges.Npc.Clear(account);
         _pendingWarps.Remove(account);
     }
 
@@ -290,7 +298,7 @@ public sealed partial class HybridSync(
             return Task.CompletedTask;
         bridges.Mirror.ClearScene(account, s.SceneEntry);
         bridges.Inventory.ClearSceneDrops(account, s.SceneEntry);
-        return Task.CompletedTask;
+        return bridges.Npc.CloseAndPublishAsync(s);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: {Name} sent the rAthena command {Line}")]

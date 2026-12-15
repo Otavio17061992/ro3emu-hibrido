@@ -269,6 +269,19 @@ public sealed partial class HybridWorldMirror(
         return true;
     }
 
+    /// <summary>
+    /// A mirrored rAthena NPC (not a monster) of the account and the name its dialog shows: the rAthena name without its
+    /// "#hidden" part, else the RO3 template's name, else "NPC".
+    /// </summary>
+    public bool TryGetNpc(string account, uint aid, out MirroredUnitSnapshot npc, out string name)
+    {
+        name = "";
+        if (!TryGetUnit(account, aid, out npc) || npc.IsMonster || npc.Dead) return false;
+        string clean = HybridModelMap.CleanNpcName(_byAccount[account][aid].Name);
+        name = clean.Length > 0 ? clean : NPCConfig.Get(data, npc.TemplateId)?.DisplayName(data) is { Length: > 0 } shown ? shown : "NPC";
+        return true;
+    }
+
     /// <summary>A living mirrored monster of the account: what a normal attack may target.</summary>
     public bool TryGetAliveMonster(string account, uint aid, out MirroredUnitSnapshot monster) =>
         TryGetUnit(account, aid, out monster) && monster.IsMonster && !monster.Dead;

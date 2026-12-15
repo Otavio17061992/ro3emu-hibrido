@@ -150,6 +150,18 @@ public sealed partial class HybridInventory
         return items;
     }
 
+    /// <summary>A bag slot as the NPC windows read it (Phase 5): client index, item, count, refine, and whether it is worn.</summary>
+    public readonly record struct BagSlotSnapshot(ushort Index, uint ItemId, byte Type, int Count, byte Refine, bool Equipped);
+
+    /// <summary>The account's bag in index order: the sell list's names and counts, the storage's deposit pane.</summary>
+    public IReadOnlyList<BagSlotSnapshot> GetBagSlotsSnapshot(string account) =>
+        _states.TryGetValue(account, out var st)
+            ? [.. st.Slots.Values.OrderBy(i => i.Index).Select(i => new BagSlotSnapshot(i.Index, i.ItemId, i.Type, i.Count, i.Refine, i.WearState != 0))]
+            : [];
+
+    /// <summary>The account's zeny: the last SP_ZENY rAthena sent, else the character list's.</summary>
+    public long GetZeny(string account) => _states.GetValueOrDefault(account)?.Zeny ?? link.Player(account)?.Character.Money ?? 0;
+
     public long? ZenyOf(GameSession s)
     {
         if (!OwnsInventory(s) || s.Account is not { } account) return null;
