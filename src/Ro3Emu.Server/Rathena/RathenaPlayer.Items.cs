@@ -147,6 +147,7 @@ public sealed partial class RathenaPlayer
         switch (ev)
         {
             case null:
+                HandleNpcPacket(id, d);
                 return;
             case ItemUsedAckEvent use when use.Aid != Character.AccountId:
                 return; // clif_useitemack sends a success to the area

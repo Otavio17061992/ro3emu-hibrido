@@ -94,6 +94,30 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x01C8 => 15, // ZC_USE_ITEM_ACK: index, itemId (uint32 since 20181121), AID, amount, result; packetdb still says 13
         0x0999 => 11, // ZC_REQ_WEAR_EQUIP_ACK: index, wearLocation (uint32), wItemSpriteNumber, result
         0x099A => 9,  // ZC_REQ_TAKEOFF_EQUIP_ACK: index, wearLocation (uint32), flag
+        _ => ManualNpc(id),
+    };
+
+    /// <summary>Phase 5 (NPCs, shops, Kafra storage): the same values as the generated table, pinned (packets.hpp /
+    /// packets_struct.hpp).</summary>
+    private static int ManualNpc(ushort id) => id switch
+    {
+        0x00B4 => -1, // ZC_SAY_DIALOG: len, npcId, message (clif_scriptmes)
+        0x00B5 => 6,  // ZC_WAIT_DIALOG: npcId (next)
+        0x00B6 => 6,  // ZC_CLOSE_DIALOG: npcId (close, end)
+        0x00B7 => -1, // ZC_MENU_LIST: len, npcId, menu ("a:b:c")
+        0x0142 => 6,  // ZC_OPEN_EDITDLG: npcId (input number)
+        0x01D4 => 6,  // ZC_OPEN_EDITDLGSTR: npcId (input string)
+        0x08D6 => 6,  // ZC_CLEAR_DIALOG: npcId (clear)
+        0x01B3 => 67, // ZC_SHOW_IMAGE2: image[64], type (cutin)
+        0x00C4 => 6,  // ZC_SELECT_DEALTYPE: npcId (buy/sell/cancel)
+        0x00C6 => -1, // ZC_PC_PURCHASE_ITEMLIST: len, {price, discountPrice, itemType, itemId uint32}[13]
+        0x00C7 => -1, // ZC_PC_SELL_ITEMLIST: len, {index, price, overcharge}[10]
+        0x00CA => 3,  // ZC_PC_PURCHASE_RESULT: result
+        0x00CB => 3,  // ZC_PC_SELL_RESULT: result
+        0x00F2 => 6,  // ZC_NOTIFY_STOREITEM_COUNTINFO: amount, max_amount
+        0x0A0A => 57, // ZC_ADD_ITEM_TO_STORE3: index, amount, itemId uint32, type, identified, damaged, refine, cards, options
+        0x00F6 => 8,  // ZC_DELETE_ITEM_FROM_STORE: index, amount
+        0x00F8 => 2,  // ZC_CLOSE_STORE
         _ => 0,
     };
 }

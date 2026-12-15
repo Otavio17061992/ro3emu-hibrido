@@ -93,7 +93,7 @@ public static class RathenaEvents
 
     /// <summary>clif.cpp enum e_inventory_type: INVTYPE_INVENTORY 0 (CART 1, STORAGE 2 and GUILD_STORAGE 3 reuse the same
     /// 0x0B08..0x0B0B packets).</summary>
-    public const byte InvTypeInventory = 0;
+    public const byte InvTypeInventory = 0, InvTypeCart = 1, InvTypeStorage = 2, InvTypeGuildStorage = 3;
 
     /// <summary>common/mmo.hpp enum item_types: IT_HEALING 0, IT_USABLE 2, IT_ETC 3, IT_ARMOR 4, IT_WEAPON 5, IT_CARD 6,
     /// IT_PETEGG 7, IT_PETARMOR 8, IT_AMMO 10, IT_DELAYCONSUME 11, IT_SHADOWGEAR 12, IT_CASH 18.</summary>
@@ -251,3 +251,70 @@ public sealed record EquipAckEvent(ushort Index, uint Location, byte Result) : R
 /// <summary>ZC_REQ_TAKEOFF_EQUIP_ACK 0x099A, 9 bytes (clif.cpp clif_unequipitemack): index 2, wearLocation 4 (uint32), flag 8,
 /// which is 0 on success since PACKETVER 20110824 (the function inverts it).</summary>
 public sealed record UnequipAckEvent(ushort Index, uint Location, bool Ok) : RathenaEvent;
+
+/// <summary>ZC_SAY_DIALOG 0x00B4: len 2, npcId 4, NUL-terminated message from 8 (clif.cpp clif_scriptmes). One <c>mes</c> line.</summary>
+public sealed record NpcSayEvent(uint NpcId, string Message) : RathenaEvent;
+
+/// <summary>ZC_WAIT_DIALOG 0x00B5, 6 bytes: npcId 2. A <c>next</c> button; the next 0x00B4 starts a new page.</summary>
+public sealed record NpcWaitNextEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>ZC_CLOSE_DIALOG 0x00B6, 6 bytes: npcId 2. A <c>close</c> (or <c>end</c> of an open dialog) button.</summary>
+public sealed record NpcClosePromptEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>ZC_MENU_LIST 0x00B7: len 2, npcId 4, colon-separated options from 8 (script.cpp buildin_menu / select).</summary>
+public sealed record NpcMenuListEvent(uint NpcId, string RawMenu) : RathenaEvent;
+
+/// <summary>ZC_OPEN_EDITDLG 0x0142, 6 bytes: npcId 2. The script waits for a number (<c>input</c>).</summary>
+public sealed record NpcInputIntPromptEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>ZC_OPEN_EDITDLGSTR 0x01D4, 6 bytes: npcId 2. The script waits for a text (<c>input</c> of a string variable).</summary>
+public sealed record NpcInputStrPromptEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>ZC_CLEAR_DIALOG 0x08D6, 6 bytes: npcId 2 (script.cpp buildin_clear).</summary>
+public sealed record NpcClearDialogEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>ZC_SHOW_IMAGE2 0x01B3, 67 bytes: image 2 (64 bytes, NUL padded), type 66 (255 removes it; clif.cpp clif_cutin).</summary>
+public sealed record NpcCutinEvent(string ImageName, byte CutinType) : RathenaEvent;
+
+/// <summary>ZC_SELECT_DEALTYPE 0x00C4, 6 bytes: npcId 2. A shop NPC asks Buy / Sell / Cancel (npc.cpp npc_click on a shop).</summary>
+public sealed record ShopDealTypePromptEvent(uint NpcId) : RathenaEvent;
+
+/// <summary>PACKET_ZC_PC_PURCHASE_ITEMLIST_sub, 13 bytes at PACKETVER 20200401: price 0, discountPrice 4, itemType 8, itemId 9.</summary>
+public sealed record RathenaShopBuyEntry(uint Price, uint DiscountPrice, byte ItemType, uint ItemId);
+
+/// <summary>ZC_PC_PURCHASE_ITEMLIST 0x00C6: len 2, entries from 4 (clif.cpp clif_buylist).</summary>
+public sealed record ShopBuyListEvent(IReadOnlyList<RathenaShopBuyEntry> Items) : RathenaEvent;
+
+/// <summary>PACKET_ZC_PC_SELL_ITEMLIST_sub, 10 bytes: index 0 (bag client index), price 2, overcharge 6.</summary>
+public sealed record RathenaShopSellEntry(ushort Index, uint Price, uint OverchargePrice);
+
+/// <summary>ZC_PC_SELL_ITEMLIST 0x00C7: len 2, entries from 4 (clif.cpp clif_selllist).</summary>
+public sealed record ShopSellListEvent(IReadOnlyList<RathenaShopSellEntry> Items) : RathenaEvent;
+
+/// <summary>ZC_PC_PURCHASE_RESULT 0x00CA, 3 bytes: result 2 (clif.hpp e_purchase_result: 0 ok, 1 money, 2 weight, 3 count,
+/// 4 stock, 5 exchanging, ...).</summary>
+public sealed record ShopBuyResultEvent(byte Result) : RathenaEvent
+{
+    public const byte Ok = 0, FailMoney = 1, FailWeight = 2, FailCount = 3;
+}
+
+/// <summary>ZC_PC_SELL_RESULT 0x00CB, 3 bytes: result 2 (0 ok, 1 failed; clif.cpp clif_npc_sell_result).</summary>
+public sealed record ShopSellResultEvent(byte Result) : RathenaEvent;
+
+/// <summary>ZC_NOTIFY_STOREITEM_COUNTINFO 0x00F2, 6 bytes: amount 2 (slots used), max_amount 4.</summary>
+public sealed record StorageCountEvent(ushort Used, ushort Max) : RathenaEvent;
+
+/// <summary>
+/// ZC_ADD_ITEM_TO_STORE3 0x0A0A, 57 bytes (clif.cpp clif_storageitemadded): index 2 (storage slot + 1, client_storage_index),
+/// amount 4 (the amount added, not the stack: storage.cpp storage_additem passes its <c>amount</c>), itemId 8, type 12,
+/// identified 13, damaged 14, refine 15, cards 16, options 32.
+/// </summary>
+public sealed record StorageItemAddedEvent(ushort Index, int Amount, uint ItemId, byte ItemType, byte Refine, bool Identified, bool Damaged)
+    : RathenaEvent;
+
+/// <summary>ZC_DELETE_ITEM_FROM_STORE 0x00F6, 8 bytes: index 2 (storage slot + 1), amount 4 (the amount taken out; 0 is a refused
+/// move, storage.cpp storage_storageadd failure, and changes nothing).</summary>
+public sealed record StorageItemRemovedEvent(ushort Index, uint Amount) : RathenaEvent;
+
+/// <summary>ZC_CLOSE_STORE 0x00F8, 2 bytes (storage.cpp storage_storageclose).</summary>
+public sealed record StorageClosedEvent : RathenaEvent;
