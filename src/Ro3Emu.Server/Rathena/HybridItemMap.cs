@@ -18,7 +18,7 @@ public sealed partial class HybridItemMap
     public const int DefaultFallbackCardId = 1420300;       // Card: Poring (type=4, sub=400)
     public const int DefaultFallbackWeaponId = 2010121;     // Novice Dagger (type=5, lv=1)
     public const int DefaultFallbackArmorId = 2550120;      // Cotton Shirt (type=5, lv=1)
-    public const long DefaultDropNpcTemplateId = 400024L;   // model_npc_uibox0013d.prefab (zero-cond interact 40002401)
+    public const long DefaultDropNpcTemplateId = 400039L;   // fx_collectlight_01.prefab, a ground glow (zero-cond interact 40003901)
 
     // rAthena mmo.hpp enum item_types
     public const byte Ro1TypeHealing = 0;

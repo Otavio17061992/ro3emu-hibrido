@@ -86,7 +86,7 @@ Worn headgear has no RO3 grid and is left out.
   - `TrySaveShortcutAsync`, `TrySaveQuickUseAsync`, `TrySortAsync`, `TryEquipAsync`, `TryTransferCartAsync` and `TryClearBagAsync` became `OwnsInventory`/`BagItems` checks inside the native handlers.
 - **Accessory bits:** corrected to EQP_ACC_L 0x80 → grid 6 and EQP_ACC_R 0x08 → grid 7, as in rAthena `common/mmo.hpp`.
 - **A5 / A6 were not verified live.** I could not run the RO3 client, so these need a live check:
-  - whether the `400024` box shows its F/click interaction and sends 32700;
+  - ~~whether the `400024` box shows its F/click interaction and sends 32700~~: verified live, it does (a pickup reached rAthena, which answered 0x0A37 result 2, overweight). The box (a pile of crates) looked odd, so the default drop is now `400039` (`fx_collectlight_01`, a ground glow, same zero-condition collect interaction 40003901);
   - whether a click on it sends 31029, which is also handled;
   - whether the client honors `ItemCd = 0` for Beginner Potion (`_iCD` 30 s in `ItemConfig`);
   - whether Fly Wing and Butterfly Wing send 31323 directly.
