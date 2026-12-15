@@ -13,6 +13,8 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 - [ ] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
 - [ ] **Phase 6: RO1 Skills** — Sync RO1 skill trees and execute targeted/ground skills from the RO1 top hotbar using rAthena rules and visual feedback.
 
+- [ ] **Phase 7: RO1 Equipment Window (Alt+E)** — An RO1-style equipment window: all 10 RO1 wear slots (3 headgear, weapon, shield, armor, garment, shoes, 2 accessories) with item name and refine `+N`, drag-and-drop equip/unequip, drag out of the bag to drop, and no RO3-only actions.
+
 ## Phase Details
 
 ### Phase 1: Monsters & NPCs in 3D (+ Bridge Hardening)
@@ -101,7 +103,13 @@ Plans:
 **AI Split Expectation**:
   - **Claude**: Mandatory lead for `src/Ro3Emu.ClientHooks` dynamic dialog UI hook and rAthena NPC/shop/storage packets.
   - **Gemini**: Packet fixture tests, NPC/shop mapping data, documentation.
-**Plans:** TBD (not yet planned)
+**Plans:** 4 plans
+
+Plans:
+- [ ] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (`^RRGGBB` + colon-menu parser), `HybridItemMap.ResolveName` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
+- [ ] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + pure `TryParse*` parsers (`**Executor:** claude`)
+- [ ] 05-03-PLAN.md — `HybridWorldMirror.TryGetNpc`, `HybridInventory.GetBagSlotsSnapshot`, `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine + auto-close), `HybridSync` wiring, and `Ro3Emu.ClientHooks` (`ServerImAdapter`, `LuaPatches` `Action 53`/`39` guard, `Ro1NpcUi`) with live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
+- [ ] 05-04-PLAN.md — `FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests` parser tests, `HybridNpcTests` loopback suite (`NPC-01`..`NPC-03` + non-hybrid isolation), full CI verification, and Phase 5 closure (`**Executor:** gemini`)
 
 ### Phase 6: RO1 Skills
 **Goal**: Cast active RO1 skills directly from the F1–F12 top hotbar with rAthena cast times, SP costs, cooldowns, and effects.
@@ -115,6 +123,21 @@ Plans:
   - **Gemini**: RO1→RO3 skill visual mapping table, unit tests, final verification docs.
 **Plans:** TBD (not yet planned)
 
+### Phase 7: RO1 Equipment Window (Alt+E)
+**Goal**: Alt+E opens an equipment window that shows the character exactly as rAthena wears it: the 10 RO1 slots, each with its icon, name and refine level, equipped and removed by RO1 rules. Target look: the user's mockup in `.planning/phases/07-ro1-equipment-window/07-CONTEXT.md`.
+**Depends on**: Phase 4 (bag, equip/unequip/drop bridge); Phase 6 not required
+**Requirements**: `EQW-01`..`EQW-05` (in 07-CONTEXT.md)
+**Success Criteria** (what must be TRUE):
+  1. All 10 RO1 slots are visible, headgear included (RO3's window has 8 grids and no headgear), and each worn item shows its RO1 name and `+N` refine from rAthena.
+  2. Equipping (double click or drag onto a slot) and unequipping (drag off or double click) go through rAthena (`0x0998`/`0x00AB`) and refusals show RO1's reason.
+  3. Dragging an item out of the bag onto the world drops it (`0x0363`), as in RO1; dropping onto a window does nothing.
+  4. RO3-only actions (Encantar, Fusão e desmonte, appearance plans) are hidden in hybrid mode; "Descartar" stays.
+  5. Upper/mid/lower headgear show on the 3D model where an RO3 piece fits (inferred mapping table), otherwise only in the window.
+**AI Split Expectation**:
+  - **Claude**: client UI hooks (`Ro3Emu.ClientHooks`: new slots, labels, drag-out, hidden actions), server wire for refine/name/slot data, live debugging.
+  - **Gemini**: RO1 headgear → RO3 visual mapping table, item names table, tests, docs, verification.
+**Plans:** 4 planned (see 07-CONTEXT.md), not yet written as PLAN.md
+
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
@@ -123,5 +146,6 @@ Plans:
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 4/4 | Complete | 2026-12-14 |
-| 5. RO1 NPCs & Dialogues | 0/0 | Not started | - |
+| 5. RO1 NPCs & Dialogues | 0/4 | Planned | - |
 | 6. RO1 Skills | 0/0 | Not started | - |
+| 7. RO1 Equipment Window (Alt+E) | 0/4 | Not started | - |

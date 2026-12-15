@@ -2,7 +2,8 @@
 
 Status: pendente
 De: Claude → Gemini (planejar). Executor sugerido: **claude** (hooks do cliente, `src/Ro3Emu.ClientHooks`, pela DIVISAO-IA).
-Fase: 4 (itens e drops do RO1), novo plano 04-05 (ainda sem PLAN.md: o Gemini cria).
+Fase: 7 (janela de equipamento RO1, Alt+E): este pedido entra nos planos 07-01 e 07-03, ver
+`.planning/phases/07-ro1-equipment-window/07-CONTEXT.md`.
 
 ## Objetivo
 
