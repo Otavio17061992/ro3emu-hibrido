@@ -22,6 +22,19 @@ Mockup slots (left / right), read as the 10 RO1 wear positions (rAthena `equip_p
 
 The exact side of each slot is the user's to confirm in discuss-phase; the set of 10 is fixed by RO1.
 
+## Decisions (user, 2026-12-15)
+
+**Art.** No new art is drawn or modelled for this phase:
+- **Window** (frame, tabs, slots, buttons, empty-slot silhouettes): reuse the RO3 client's own UI sprites; the hook
+  only rearranges them.
+- **Item icons**: use the most similar RO3 icon when one exists (a dagger for a dagger, as `HybridInventory.FitPart`
+  already does for the stand-in piece); otherwise convert the RO1 client's own icon for that item. RO1 icons come from
+  the user's own RO1 client, for the user's personal use only: they are Gravity's art, so they are **never committed
+  to git and never shipped** in a release or `prebuilt/` (load them from a local folder under `<DataDir>`).
+- **3D model**: only pieces the RO3 client already has (closest match by a mapping table, *inferred*). An RO1 item with
+  no similar RO3 piece shows in the window only, not on the character. New 3D models would need a Unity 3D artist and
+  are out of scope.
+
 ## Where we are today (end of Phase 4)
 
 - RO3's window has 8 grids (EquipGridType 1–7 + appearance); there is **no headgear grid**, so worn RO1 headgear is
@@ -48,7 +61,7 @@ The exact side of each slot is the user's to confirm in discuss-phase; the set o
 | 07-01 | Research: the client equipment UI (prefab, Lua controller, grid widgets, drag component, item menu builder), what a `ClientHooks` patch can add (new slot widgets vs. relabel the 8 existing + 2 new), and the rAthena refine/card/name fields in the equip list. Writes 07-RESEARCH.md. | claude |
 | 07-02 | Server: carry RO1 slot, name, refine and cards to the client (extend the hybrid 5007/5009 sync or a small hybrid side message the hook reads), RO1 item names table (`item_names.json`, shared with 05-01 `ResolveName`). | claude (wire) + gemini (names table, tests) |
 | 07-03 | Client hooks: 10-slot layout with names and `+N`, drag-to-slot / drag-off, drag-out-of-bag → 31327, hide RO3-only actions; rebuild `ClientTools` and `prebuilt/client` (+ `source.sha256`). Live check with the user. | claude |
-| 07-04 | Headgear on the 3D model (RO1 headgear view id → RO3 appearance piece table, *inferred*), loopback tests, docs (`docs/systems/hybrid-equipment.md`), phase closure. | gemini |
+| 07-04 | Headgear on the 3D model (RO1 headgear view id → existing RO3 appearance piece table, *inferred*; no new models), RO1→RO3 icon table + local RO1 icon converter (see Decisions), loopback tests, docs (`docs/systems/hybrid-equipment.md`), phase closure. | gemini |
 
 ## Risks
 
