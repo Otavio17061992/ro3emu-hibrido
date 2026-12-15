@@ -98,12 +98,18 @@ public sealed partial class HybridNpc(
         return st;
     }
 
-    /// <summary>32700 on a mirrored rAthena NPC: rAthena runs its script. Floor drops are <see cref="HybridInventory"/>'s.</summary>
+    /// <summary>
+    /// 32700 on a mirrored rAthena NPC: rAthena runs its script. Floor drops are <see cref="HybridInventory"/>'s.
+    /// Result 0 would make the client run the template's own actions (NPCInteractConfig _iEXECAction: ActionConfig 53
+    /// NPCInteractDialogue, 39 CapraTeleport) on top of the RO1 window, so a talk that started answers with a code whose
+    /// ErrorCodeConfig row has no text (inferred: the client skips the actions on any non-zero Result and shows nothing).
+    /// </summary>
     public async Task<bool> TryInteractAsync(GameSession session, NpcInteractionReq request)
     {
         if (!link.Enabled || !HybridUid.IsUnit(request.NpcUid)) return false;
         bool ok = TryTalkByUid(session, request.NpcUid);
-        await session.SendGameAsync(SceneService.NpcInteraction, new NpcInteractionRsp { Result = ok ? 0 : ErrorCodes.NpcMissing, Req = request });
+        await session.SendGameAsync(SceneService.NpcInteraction,
+            new NpcInteractionRsp { Result = ok ? ErrorCodes.Silent : ErrorCodes.NpcMissing, Req = request });
         return true;
     }
 

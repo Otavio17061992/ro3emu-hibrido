@@ -16,6 +16,7 @@ namespace Ro3Emu.ClientHooks
     /// Up: game message 77010; down: game message 77011.
     /// Its per-frame pump and receive hook also carry the voice relay ticket (77016) and pump (VoiceClient), and chat voice
     /// messages: cmd 5-9 are answered by VoicePtt once the server has said it takes them (77017, 77019).
+    /// The hybrid server's RO1 NPC windows ride the same hooks: 77020 down into Ro1NpcUi, 77021 up (SendHybridNpc).
     /// </summary>
     public sealed class ServerImAdapter : Obf_ci
     {
@@ -88,6 +89,7 @@ namespace Ro3Emu.ClientHooks
             while (_requestCallback != null && n++ < MaxPerFrame && _inbound.TryDequeue(out var frame)) Deliver(frame);
             while (_diagnostics.TryDequeue(out var line)) Diagnostics.Run(line);
             VoiceClient.Pump();
+            Ro1NpcUi.Pump();
             UiTweaks.Tick();
         }
 
@@ -100,6 +102,7 @@ namespace Ro3Emu.ClientHooks
             ChatCooldown.ResetSession();
             PetCampBonus.ResetSession();
             GuildOverhead.ResetSession();
+            Ro1NpcUi.ResetSession();
         }
 
         public void Obf_mkD()
@@ -113,8 +116,15 @@ namespace Ro3Emu.ClientHooks
             VoiceClient.Shutdown(); // voice must not outlive the game connection (mic left open after logout)
             VoicePtt.Reset();
             GuildOverhead.ResetSession();
+            Ro1NpcUi.ResetSession();
             ChatCooldown.ResetSession();
             PetCampBonus.ResetSession();
+        }
+
+        /// <summary>A hybrid-server NPC answer (Ro1NpcUi), game message 77021.</summary>
+        internal static void SendHybridNpc(byte[] payload)
+        {
+            SingletonMonoBehaviour<NW_CBBNetworkManager>.Instance?.Obf_jBd(HybridNpcProtocol.UpMsgId, payload);
         }
 
         /// <summary>Same hand-off as the Tencent adapter: cmd, length, pinned pointer, error code in the shared array.</summary>
@@ -172,6 +182,11 @@ namespace Ro3Emu.ClientHooks
             if (msgId == VoiceClip.CapabilityMsgId)
             {
                 VoicePtt.OnCapability(memory.ToArray());
+                return;
+            }
+            if (msgId == HybridNpcProtocol.DownMsgId)
+            {
+                Ro1NpcUi.OnServerMessage(memory.ToArray());
                 return;
             }
             if (msgId == VoiceClip.FetchMsgId)

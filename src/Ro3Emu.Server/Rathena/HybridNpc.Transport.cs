@@ -145,7 +145,13 @@ public sealed partial class HybridNpc : IMessageModule
     {
         if (s.Account is not { } account || !s.ReceivesMessages) return;
         var st = State(account);
-        if (change.CloseAll) await Send(s, HybridNpcProtocol.EncodeCloseAll());
+        if (change.CloseAll)
+        {
+            await Send(s, HybridNpcProtocol.EncodeCloseAll());
+            // The close takes every window down on the client: the ones still open here (the Kafra dialog that waits
+            // for its close after the storage shut) are drawn again, or the player could not answer them.
+            change.DialogDirty = change.ShopPromptDirty = change.ShopBuyDirty = change.ShopSellDirty = change.StorageDirty = true;
+        }
         if (change.DialogDirty && st.DialogOpen)
             await Send(s, HybridNpcProtocol.EncodeDialogState(st.ActiveNpcId, st.Title,
                 HybridNpcProtocol.ConvertRo1ColorTags(string.Join("\n", st.Lines)), st.Mode, st.Menu));

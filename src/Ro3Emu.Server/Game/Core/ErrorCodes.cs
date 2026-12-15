@@ -224,6 +224,7 @@ public static class ErrorCodes
     public const int NpcMissing = 801;          // "NPC not found"
     public const int NpcTooFar = 804;           // "Too far away for NPC Interaction"
     public const int NpcParameter = 806;        // invalid interaction parameters
+    public const int Silent = 167;              // ErrorCodeConfig row with no text (_iMessage [0], _iShow 0)
 
     // Party
     public const int AlreadyInParty = 1201;     // "You are already in a Party."
