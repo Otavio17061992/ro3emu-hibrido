@@ -457,14 +457,15 @@ public sealed class HybridInventoryTests
                 && !b.PackInfo[1].Items.ContainsKey(potionGuid),
                 "0x01C8 remaining 0 removed potion slot");
 
-            // 31301 Sort succeeds without SQLite mutation; 31400 Equip and 31335 Cart Transfer refuse with FeatureUnavailable
+            // 31301 Sort succeeds without SQLite mutation; 31400 Equip of a non-equipment slot refuses with NotEquipment (wearing goes
+            // through rAthena's 0x0998); 31335 Cart Transfer refuses with FeatureUnavailable
             using var sortRspExpected = bot.Inbox.Expect(e => e.IsGame(CharacterService.PackItems));
             await bot.SendGameAsync(CharacterService.PackItems, new ArrangeItemReq { PackType = (PackType)1 });
             Assert.Equal(0, ArrangeItemRes.Parser.ParseFrom((await sortRspExpected.WaitAsync(TestServer.DefaultWait)).Body).Result);
 
             using var equipRspExpected = bot.Inbox.Expect(e => e.IsGame(CharacterService.EquipItemOpr));
             await bot.SendGameAsync(CharacterService.EquipItemOpr, new EquipItemOprReq { Opr = 0, Pos = (EquipGridType)1, ItemGUID = jellopyGuid });
-            Assert.Equal(ErrorCodes.FeatureUnavailable, EquipItemOprResp.Parser.ParseFrom((await equipRspExpected.WaitAsync(TestServer.DefaultWait)).Body).Result);
+            Assert.Equal(ErrorCodes.NotEquipment, EquipItemOprResp.Parser.ParseFrom((await equipRspExpected.WaitAsync(TestServer.DefaultWait)).Body).Result);
 
             using var cartRspExpected = bot.Inbox.Expect(e => e.IsGame(CharacterService.CareerSpecialTransfer));
             await bot.SendGameAsync(CharacterService.CareerSpecialTransfer, new CareerSpecialTransferItemsReq
