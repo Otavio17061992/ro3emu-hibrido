@@ -14,7 +14,14 @@ public sealed partial class HybridInventory
     /// <summary>The equip_pos bit of an RO3 grid, the inverse of <see cref="GridOf"/>.</summary>
     internal static uint BitOf(int grid) => grid switch
     {
-        1 => 0x02, 2 => 0x20, 3 => 0x10, 4 => 0x04, 5 => 0x40, 6 => 0x80, 7 => 0x08, _ => 0,
+        1 => 0x02,
+        2 => 0x20,
+        3 => 0x10,
+        4 => 0x04,
+        5 => 0x40,
+        6 => 0x80,
+        7 => 0x08,
+        _ => 0,
     };
 
     private Slot? SlotOf(string account, long guid) =>
