@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: RO1 Gameplay Hybrid (prt_fild08 & Core Loop)
 status: in_progress
-stopped_at: Phase 5 plan 05-01 completed by Gemini (dd0cb58); handed off 05-02..05-04 to Claude
-last_updated: "2026-12-15T03:02:00-03:00"
+stopped_at: Phase 5 complete (05-05 Gemini loopback tests & CI closure); ready for live Prontera NPC test and Phase 6 or Phase 7 planning
+last_updated: "2026-12-19T01:40:00-03:00"
 progress:
-  total_phases: 6
-  completed_phases: 4
+  total_phases: 7
+  completed_phases: 5
   total_plans: 20
-  completed_plans: 16
+  completed_plans: 20
 ---
 
 # Project State
@@ -19,32 +19,34 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-13)
 
 **Core value:** Authentic RO1 pre-renewal gameplay driven by rAthena, rendered live in RO3's 3D client.
-**Current focus:** Phase 5 — RO1 NPCs & Dialogues (`NPC-01`, `NPC-02`, `NPC-03`)
+**Current focus:** Phase 5 complete (`NPC-01`, `NPC-02`, `NPC-03`) — ready for live Prontera NPC playtest and planning Phase 6 (RO1 Skills) or Phase 7 (RO1 Equipment Window Alt+E)
 **AI work split:** `docs/hybrid/DIVISAO-IA.md` (Gemini default, Claude specialist via `.planning/handoffs/`)
 
 ## Current Position
 
-Phase: 5 of 6 (RO1 NPCs & Dialogues) — 1/5 plans complete (`05-01` done)
-Plans: 20 total across Phases 1–5 (16/20 executed)
-Status: Handed off Waves 2–4 (`05-02`, `05-03`, `05-04`) to Claude Code
-Last activity: 2026-12-15 — Gemini completed `05-01` (`dd0cb58`: `HybridNpcProtocol.cs` dual-target `77020`/`77021` codec, `HybridItemMap.ResolveName` + `item_names.json`, `HybridBridges` DI refactor dropping `HybridSync` 14 → 11 deps, 98/98 targeted tests, `ClientHooks` build green) and prepared Claude handoff
+Phase: 5 of 7 complete — Phase 6 (RO1 Skills) and Phase 7 (RO1 Equipment Window Alt+E) ready for planning
+Plans: 20 of 20 executed across Phases 1–5
+Status: Phase 5 closed (`05-01`..`05-05` verified, 2,018/2,018 `Category!=Slow` tests green)
+Last activity: 2026-12-19 — Gemini executed `05-05` (`FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests`, `HybridNpcTests` loopback suite: 227/227 targeted, 2,018/2,018 `Category!=Slow`, 0 warnings, format clean) and closed Phase 5
 
-Progress: [████████░░] 80% (4 of 6 phases complete; 16/20 plans complete)
+Progress: [███████░░░] 71% (5 of 7 phases complete; 20/20 plans complete)
 
-## Phase 5 Execution Order (Gemini ↔ Claude Split)
+## Completed Phases
 
-| Plan | Wave | Executor | Scope | Status |
-|------|------|----------|-------|--------|
-| `05-01-PLAN.md` | 1 | **gemini** | Shared linked `HybridNpcProtocol.cs` (`77020`/`77021` binary codec for `netstandard2.1` + `.NET 10`, `^RRGGBB` converter, 1-based colon-menu parser), `HybridItemMap.ResolveName` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), unit tests | Done (`dd0cb58`) |
-| `05-02-PLAN.md` | 2 | **claude** | Verify `A1`–`A4` in `C:\Ragnarok\2_Server\src\map\`; Phase 5 lengths in `RathenaProtocol.cs`, events + `InvTypeStorage = 2` in `RathenaEvents.cs`, `RathenaPlayer.Npc.cs` senders & `TryParse*` parsers | Pending (handoff) |
-| `05-03-PLAN.md` | 3 | **claude** | `HybridWorldMirror.TryGetNpc`, `HybridInventory.GetBagSlotsSnapshot`, `HybridNpc` (`INpcInteractionHandler` `Order = -90`, `IMessageModule` `77021`, `77020` dialog/shop/storage state machine, auto-close on warp/death/disconnect/scene-leave), `HybridBridges`/`HybridSync`/`CoreComposition` wiring | Pending (handoff) |
-| `05-04-PLAN.md` | 4 | **claude** | Verify `A5`–`A8` live; `Ro3Emu.ClientHooks` (`ServerImAdapter` `77020`/`77021`, `LuaPatches` `Action 53`/`39` suppression on hybrid UIDs, `Ro1NpcUi` Dialog/Shop/Storage overlay with click-through & hotkey guards) + live Prontera smoke test | Pending (handoff) |
-| `05-05-PLAN.md` | 5 | **gemini** | `FakeRathenaServer` Phase 5 captures & builders, `RathenaProtocolTests`, `HybridNpcTests` loopback suite, `AnalyzerBaseline`, full CI verification & Phase 5 closure | Pending |
+| Phase | Plans | Requirements | Completed |
+|-------|-------|--------------|-----------|
+| 1. Monsters & NPCs in 3D (+ Bridge Hardening) | 5/5 | `BRDG-01`..`BRDG-04`, `UNIT-01`..`UNIT-04` | 2026-12-13 |
+| 2. RO1 Combat | 3/3 | `COMB-01`..`COMB-03` | 2026-12-14 |
+| 3. RO1 Progression | 3/3 | `PROG-01`, `PROG-02` | 2026-12-14 |
+| 4. RO1 Items & Drops | 4/4 | `ITEM-01`..`ITEM-03` | 2026-12-14 |
+| 5. RO1 NPCs & Dialogues | 5/5 | `NPC-01`..`NPC-03` | 2026-12-19 |
 
 ## Pending Handoffs
 
-- `.planning/handoffs/2026-12-15-phase5-ro1-npcs-dialogues.md` (`Status: pendente`) — Plans `05-02`, `05-03`, and `05-04` for Claude Code.
+- `.planning/handoffs/2026-12-15-ro1-bag-drag-discard.md` (`Status: pendente`, Claude → Gemini planning note folded into Phase 7 `07-CONTEXT.md`).
+- `.planning/handoffs/2026-12-15-phase5-ro1-npcs-dialogues.md` (`Status: feito (código)` — live Prontera smoke test A6/A7/A8 with user).
 
 ## Next Action
 
-User opens Claude Code and runs: `executa o handoff .planning/handoffs/2026-12-15-phase5-ro1-npcs-dialogues.md`. Once Claude completes `05-02`..`05-04`, return to Gemini for Plan `05-05` and Phase 5 closure.
+1. Live playtest in Prontera with the latest Phase 5 build (Kafra save/teleport/storage, Healer, Tool Dealer buy & sell) to confirm A6/A7/A8 in the RO3 client.
+2. Choose next phase to plan with Gemini: **Phase 6: RO1 Skills** (`SKIL-01`, `SKIL-02`) or **Phase 7: RO1 Equipment Window (Alt+E)** (`EQW-01`..`EQW-05` from `07-CONTEXT.md`).

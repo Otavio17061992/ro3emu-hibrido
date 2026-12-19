@@ -27,6 +27,18 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     private readonly Channel<string> _chats = Channel.CreateUnbounded<string>();
     private readonly Channel<uint> _pickups = Channel.CreateUnbounded<uint>();
     private readonly Channel<(ushort Index, uint Aid)> _itemUses = Channel.CreateUnbounded<(ushort Index, uint Aid)>();
+    private readonly Channel<(uint NpcAid, byte Type)> _npcContacts = Channel.CreateUnbounded<(uint NpcAid, byte Type)>();
+    private readonly Channel<uint> _npcNexts = Channel.CreateUnbounded<uint>();
+    private readonly Channel<uint> _npcCloses = Channel.CreateUnbounded<uint>();
+    private readonly Channel<(uint NpcId, byte Choice)> _npcMenus = Channel.CreateUnbounded<(uint NpcId, byte Choice)>();
+    private readonly Channel<(uint NpcId, int Value)> _npcInputInts = Channel.CreateUnbounded<(uint NpcId, int Value)>();
+    private readonly Channel<(uint NpcId, string Text)> _npcInputStrs = Channel.CreateUnbounded<(uint NpcId, string Text)>();
+    private readonly Channel<(uint NpcId, byte DealType)> _shopDeals = Channel.CreateUnbounded<(uint NpcId, byte DealType)>();
+    private readonly Channel<IReadOnlyList<(uint ItemId, ushort Amount)>> _shopBuys = Channel.CreateUnbounded<IReadOnlyList<(uint ItemId, ushort Amount)>>();
+    private readonly Channel<IReadOnlyList<(ushort Index, ushort Amount)>> _shopSells = Channel.CreateUnbounded<IReadOnlyList<(ushort Index, ushort Amount)>>();
+    private readonly Channel<(ushort Index, int Amount)> _storageDeposits = Channel.CreateUnbounded<(ushort Index, int Amount)>();
+    private readonly Channel<(ushort Index, int Amount)> _storageWithdraws = Channel.CreateUnbounded<(ushort Index, int Amount)>();
+    private readonly Channel<bool> _storageCloses = Channel.CreateUnbounded<bool>();
     private readonly SemaphoreSlim _mapSendLock = new(1, 1);
 
     private readonly Task _loginLoop;
@@ -77,6 +89,7 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x0087 12",
             "0x0088 10",
             "0x008E -1",
+            "0x0090 7",
             "0x0091 22",
             "0x0095 30",
             "0x00A1 6",
@@ -85,33 +98,61 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
             "0x00B1 8",
             "0x00B2 3",
             "0x00B3 3",
+            "0x00B4 -1",
+            "0x00B5 6",
+            "0x00B6 6",
+            "0x00B7 -1",
+            "0x00B8 7",
+            "0x00B9 6",
             "0x00BB 5",
             "0x00BC 6",
             "0x00BD 44",
             "0x00BE 5",
+            "0x00C4 6",
+            "0x00C5 7",
+            "0x00C6 -1",
+            "0x00C7 -1",
+            "0x00C8 -1",
+            "0x00C9 -1",
+            "0x00CA 3",
+            "0x00CB 3",
+            "0x00F2 6",
             "0x00F3 -1",
+            "0x00F6 8",
+            "0x00F8 2",
             "0x0139 16",
             "0x013A 4",
             "0x0141 14",
+            "0x0142 6",
+            "0x0143 10",
+            "0x0146 6",
             "0x0148 8",
+            "0x0193 2",
             "0x0195 102",
             "0x019B 10",
+            "0x01B3 67",
             "0x01C8 15",
+            "0x01D4 6",
+            "0x01D5 -1",
             "0x02C1 -1",
             "0x035F 5",
             "0x0360 6",
             "0x0362 6",
+            "0x0364 8",
+            "0x0365 8",
             "0x0368 6",
             "0x0437 7",
             "0x0439 8",
             "0x07FA 8",
             "0x08C8 34",
+            "0x08D6 6",
             "0x0977 14",
             "0x0999 11",
             "0x099A 9",
             "0x09FD -1",
             "0x09FE -1",
             "0x09FF -1",
+            "0x0A0A 57",
             "0x0A18 14",
             "0x0A30 106",
             "0x0A37 69",
@@ -196,6 +237,88 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
     }
 
     public bool TryReadUseItem(out (ushort Index, uint Aid) use) => _itemUses.Reader.TryRead(out use);
+
+    public async Task<(uint NpcAid, byte Type)> WaitForNpcContactAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcContacts.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadNpcContact(out (uint NpcAid, byte Type) contact) => _npcContacts.Reader.TryRead(out contact);
+
+    public async Task<uint> WaitForNpcNextAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcNexts.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadNpcNext(out uint npcId) => _npcNexts.Reader.TryRead(out npcId);
+
+    public async Task<uint> WaitForNpcCloseAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcCloses.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadNpcClose(out uint npcId) => _npcCloses.Reader.TryRead(out npcId);
+
+    public async Task<(uint NpcId, byte Choice)> WaitForNpcMenuAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcMenus.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadNpcMenu(out (uint NpcId, byte Choice) menu) => _npcMenus.Reader.TryRead(out menu);
+
+    public async Task<(uint NpcId, int Value)> WaitForNpcInputIntAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcInputInts.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<(uint NpcId, string Text)> WaitForNpcInputStrAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _npcInputStrs.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<(uint NpcId, byte DealType)> WaitForShopDealSelectAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _shopDeals.Reader.ReadAsync(cts.Token);
+    }
+
+    public bool TryReadShopDealSelect(out (uint NpcId, byte DealType) deal) => _shopDeals.Reader.TryRead(out deal);
+
+    public async Task<IReadOnlyList<(uint ItemId, ushort Amount)>> WaitForShopBuyAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _shopBuys.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<IReadOnlyList<(ushort Index, ushort Amount)>> WaitForShopSellAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _shopSells.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<(ushort Index, int Amount)> WaitForStorageDepositAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _storageDeposits.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task<(ushort Index, int Amount)> WaitForStorageWithdrawAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        return await _storageWithdraws.Reader.ReadAsync(cts.Token);
+    }
+
+    public async Task WaitForStorageCloseAsync(TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        await _storageCloses.Reader.ReadAsync(cts.Token);
+    }
 
     public async Task SendRawAsync(byte[] bytes)
     {
@@ -331,6 +454,25 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
 
     public Task SendUseItemAckAsync(ushort index, uint itemId, uint aid, short remainingCount, bool ok = true) =>
         SendRawAsync(BuildUseItemAck(index, itemId, aid, remainingCount, ok));
+
+    public Task SendNpcSayAsync(uint npcId, string text) => SendRawAsync(BuildNpcSay(npcId, text));
+    public Task SendNpcWaitNextAsync(uint npcId) => SendRawAsync(BuildNpcWaitNext(npcId));
+    public Task SendNpcClosePromptAsync(uint npcId) => SendRawAsync(BuildNpcClosePrompt(npcId));
+    public Task SendNpcMenuListAsync(uint npcId, string rawMenu) => SendRawAsync(BuildNpcMenuList(npcId, rawMenu));
+    public Task SendNpcInputIntAsync(uint npcId) => SendRawAsync(BuildNpcInputInt(npcId));
+    public Task SendNpcInputStrAsync(uint npcId) => SendRawAsync(BuildNpcInputStr(npcId));
+    public Task SendNpcClearDialogAsync(uint npcId) => SendRawAsync(BuildNpcClearDialog(npcId));
+    public Task SendNpcCutinAsync(string imageName, byte cutinType = 2) => SendRawAsync(BuildNpcCutin(imageName, cutinType));
+    public Task SendShopDealTypeAsync(uint npcId) => SendRawAsync(BuildShopDealType(npcId));
+    public Task SendShopBuyListAsync(IReadOnlyList<RathenaShopBuyEntry> items) => SendRawAsync(BuildShopBuyList(items));
+    public Task SendShopSellListAsync(IReadOnlyList<RathenaShopSellEntry> items) => SendRawAsync(BuildShopSellList(items));
+    public Task SendShopBuyResultAsync(byte result = 0) => SendRawAsync(BuildShopBuyResult(result));
+    public Task SendShopSellResultAsync(byte result = 0) => SendRawAsync(BuildShopSellResult(result));
+    public Task SendStorageCountAsync(ushort used, ushort max) => SendRawAsync(BuildStorageCount(used, max));
+    public Task SendStorageItemAddedAsync(ushort index, int amount, uint itemId, byte itemType, byte refine = 0, bool identified = true, bool damaged = false) =>
+        SendRawAsync(BuildStorageItemAdded(index, amount, itemId, itemType, refine, identified, damaged));
+    public Task SendStorageItemRemovedAsync(ushort index, uint amount) => SendRawAsync(BuildStorageItemRemoved(index, amount));
+    public Task SendStorageClosedAsync() => SendRawAsync(BuildStorageClosed());
 
     // ---- PACKETVER 20200401 builders ----
 
@@ -731,6 +873,126 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         return p;
     }
 
+    public static byte[] BuildNpcSay(uint npcId, string text)
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes(text);
+        byte[] p = Pkt.Make(8 + bytes.Length + 1, 0x00B4);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        Pkt.W32(p, 4, npcId);
+        bytes.CopyTo(p, 8);
+        return p;
+    }
+
+    public static byte[] BuildNpcWaitNext(uint npcId) => BuildNpcIdFrame(0x00B5, npcId);
+    public static byte[] BuildNpcClosePrompt(uint npcId) => BuildNpcIdFrame(0x00B6, npcId);
+
+    public static byte[] BuildNpcMenuList(uint npcId, string rawMenu)
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes(rawMenu);
+        byte[] p = Pkt.Make(8 + bytes.Length + 1, 0x00B7);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        Pkt.W32(p, 4, npcId);
+        bytes.CopyTo(p, 8);
+        return p;
+    }
+
+    public static byte[] BuildNpcInputInt(uint npcId) => BuildNpcIdFrame(0x0142, npcId);
+    public static byte[] BuildNpcInputStr(uint npcId) => BuildNpcIdFrame(0x01D4, npcId);
+    public static byte[] BuildNpcClearDialog(uint npcId) => BuildNpcIdFrame(0x08D6, npcId);
+
+    public static byte[] BuildNpcCutin(string imageName, byte cutinType = 2)
+    {
+        byte[] p = Pkt.Make(67, 0x01B3);
+        byte[] bytes = Encoding.Latin1.GetBytes(imageName);
+        Array.Copy(bytes, 0, p, 2, Math.Min(bytes.Length, 64));
+        p[66] = cutinType;
+        return p;
+    }
+
+    public static byte[] BuildShopDealType(uint npcId) => BuildNpcIdFrame(0x00C4, npcId);
+
+    public static byte[] BuildShopBuyList(IReadOnlyList<RathenaShopBuyEntry> items)
+    {
+        byte[] p = Pkt.Make(4 + items.Count * 13, 0x00C6);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        for (int i = 0; i < items.Count; i++)
+        {
+            int o = 4 + i * 13;
+            Pkt.W32(p, o, items[i].Price);
+            Pkt.W32(p, o + 4, items[i].DiscountPrice);
+            p[o + 8] = items[i].ItemType;
+            Pkt.W32(p, o + 9, items[i].ItemId);
+        }
+        return p;
+    }
+
+    public static byte[] BuildShopSellList(IReadOnlyList<RathenaShopSellEntry> items)
+    {
+        byte[] p = Pkt.Make(4 + items.Count * 10, 0x00C7);
+        Pkt.W16(p, 2, (ushort)p.Length);
+        for (int i = 0; i < items.Count; i++)
+        {
+            int o = 4 + i * 10;
+            Pkt.W16(p, o, items[i].Index);
+            Pkt.W32(p, o + 2, items[i].Price);
+            Pkt.W32(p, o + 6, items[i].OverchargePrice);
+        }
+        return p;
+    }
+
+    public static byte[] BuildShopBuyResult(byte result = 0)
+    {
+        byte[] p = Pkt.Make(3, 0x00CA);
+        p[2] = result;
+        return p;
+    }
+
+    public static byte[] BuildShopSellResult(byte result = 0)
+    {
+        byte[] p = Pkt.Make(3, 0x00CB);
+        p[2] = result;
+        return p;
+    }
+
+    public static byte[] BuildStorageCount(ushort used, ushort max)
+    {
+        byte[] p = Pkt.Make(6, 0x00F2);
+        Pkt.W16(p, 2, used);
+        Pkt.W16(p, 4, max);
+        return p;
+    }
+
+    public static byte[] BuildStorageItemAdded(ushort index, int amount, uint itemId, byte itemType, byte refine = 0,
+        bool identified = true, bool damaged = false)
+    {
+        byte[] p = Pkt.Make(57, 0x0A0A);
+        Pkt.W16(p, 2, index);
+        Pkt.W32(p, 4, unchecked((uint)amount));
+        Pkt.W32(p, 8, itemId);
+        p[12] = itemType;
+        p[13] = (byte)(identified ? 1 : 0);
+        p[14] = (byte)(damaged ? 1 : 0);
+        p[15] = refine;
+        return p;
+    }
+
+    public static byte[] BuildStorageItemRemoved(ushort index, uint amount)
+    {
+        byte[] p = Pkt.Make(8, 0x00F6);
+        Pkt.W16(p, 2, index);
+        Pkt.W32(p, 4, amount);
+        return p;
+    }
+
+    public static byte[] BuildStorageClosed() => Pkt.Make(2, 0x00F8);
+
+    private static byte[] BuildNpcIdFrame(ushort opcode, uint npcId)
+    {
+        byte[] p = Pkt.Make(6, opcode);
+        Pkt.W32(p, 2, npcId);
+        return p;
+    }
+
     public static void WriteMoveData(byte[] b, int o, int fx, int fy, int tx, int ty)
     {
         b[o] = (byte)(fx >> 2);
@@ -897,6 +1159,73 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
                     int nul = Array.IndexOf(chatPayload, (byte)0);
                     string line = Encoding.Latin1.GetString(chatPayload, 0, nul < 0 ? chatPayload.Length : nul);
                     _chats.Writer.TryWrite(line);
+                    break;
+                case 0x0090: // CZ_CONTACTNPC (7B total: 2 id + 4 npcAid + 1 type)
+                    byte[] npcClick = await ReadExactAsync(stream, 5, _cts.Token);
+                    _npcContacts.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(npcClick.AsSpan(0, 4)), npcClick[4]));
+                    break;
+                case 0x00B9: // CZ_REQ_NEXT_SCRIPT (6B total: 2 id + 4 npcId)
+                    byte[] npcNext = await ReadExactAsync(stream, 4, _cts.Token);
+                    _npcNexts.Writer.TryWrite(BinaryPrimitives.ReadUInt32LittleEndian(npcNext));
+                    break;
+                case 0x0146: // CZ_CLOSE_DIALOG (6B total: 2 id + 4 npcId)
+                    byte[] npcClose = await ReadExactAsync(stream, 4, _cts.Token);
+                    _npcCloses.Writer.TryWrite(BinaryPrimitives.ReadUInt32LittleEndian(npcClose));
+                    break;
+                case 0x00B8: // CZ_CHOOSE_MENU (7B total: 2 id + 4 npcId + 1 choice)
+                    byte[] npcMenu = await ReadExactAsync(stream, 5, _cts.Token);
+                    _npcMenus.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(npcMenu.AsSpan(0, 4)), npcMenu[4]));
+                    break;
+                case 0x0143: // CZ_INPUT_EDITDLG (10B total: 2 id + 4 npcId + 4 int32 value)
+                    byte[] npcInt = await ReadExactAsync(stream, 8, _cts.Token);
+                    _npcInputInts.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(npcInt.AsSpan(0, 4)),
+                        BinaryPrimitives.ReadInt32LittleEndian(npcInt.AsSpan(4, 4))));
+                    break;
+                case 0x01D5: // CZ_INPUT_EDITDLGSTR (varlen: 2 id + 2 len + 4 npcId + Latin1 text)
+                    byte[] strLenBytes = await ReadExactAsync(stream, 2, _cts.Token);
+                    ushort strTotalLen = BinaryPrimitives.ReadUInt16LittleEndian(strLenBytes);
+                    byte[] strPayload = strTotalLen > 4 ? await ReadExactAsync(stream, strTotalLen - 4, _cts.Token) : [];
+                    uint strNpcId = BinaryPrimitives.ReadUInt32LittleEndian(strPayload.AsSpan(0, 4));
+                    int strNul = Array.IndexOf(strPayload, (byte)0, 4);
+                    string strVal = Encoding.Latin1.GetString(strPayload, 4, (strNul < 0 ? strPayload.Length : strNul) - 4);
+                    _npcInputStrs.Writer.TryWrite((strNpcId, strVal));
+                    break;
+                case 0x00C5: // CZ_ACK_SELECT_DEALTYPE (7B total: 2 id + 4 npcId + 1 dealType)
+                    byte[] deal = await ReadExactAsync(stream, 5, _cts.Token);
+                    _shopDeals.Writer.TryWrite((BinaryPrimitives.ReadUInt32LittleEndian(deal.AsSpan(0, 4)), deal[4]));
+                    break;
+                case 0x00C8: // CZ_PC_PURCHASE_ITEMLIST (varlen: 2 id + 2 len + {amount u16, itemId u32}[6])
+                    byte[] buyLenBytes = await ReadExactAsync(stream, 2, _cts.Token);
+                    ushort buyTotalLen = BinaryPrimitives.ReadUInt16LittleEndian(buyLenBytes);
+                    byte[] buyPayload = buyTotalLen > 4 ? await ReadExactAsync(stream, buyTotalLen - 4, _cts.Token) : [];
+                    var buys = new List<(uint ItemId, ushort Amount)>();
+                    for (int o = 0; o + 6 <= buyPayload.Length; o += 6)
+                        buys.Add((BinaryPrimitives.ReadUInt32LittleEndian(buyPayload.AsSpan(o + 2, 4)),
+                            BinaryPrimitives.ReadUInt16LittleEndian(buyPayload.AsSpan(o, 2))));
+                    _shopBuys.Writer.TryWrite(buys);
+                    break;
+                case 0x00C9: // CZ_PC_SELL_ITEMLIST (varlen: 2 id + 2 len + {index u16, amount u16}[4])
+                    byte[] sellLenBytes = await ReadExactAsync(stream, 2, _cts.Token);
+                    ushort sellTotalLen = BinaryPrimitives.ReadUInt16LittleEndian(sellLenBytes);
+                    byte[] sellPayload = sellTotalLen > 4 ? await ReadExactAsync(stream, sellTotalLen - 4, _cts.Token) : [];
+                    var sells = new List<(ushort Index, ushort Amount)>();
+                    for (int o = 0; o + 4 <= sellPayload.Length; o += 4)
+                        sells.Add((BinaryPrimitives.ReadUInt16LittleEndian(sellPayload.AsSpan(o, 2)),
+                            BinaryPrimitives.ReadUInt16LittleEndian(sellPayload.AsSpan(o + 2, 2))));
+                    _shopSells.Writer.TryWrite(sells);
+                    break;
+                case RathenaPlayer.StorageDepositOpcode: // 0x0364 (8B total: 2 id + 2 bagIndex + 4 amount)
+                    byte[] dep = await ReadExactAsync(stream, 6, _cts.Token);
+                    _storageDeposits.Writer.TryWrite((BinaryPrimitives.ReadUInt16LittleEndian(dep.AsSpan(0, 2)),
+                        BinaryPrimitives.ReadInt32LittleEndian(dep.AsSpan(2, 4))));
+                    break;
+                case RathenaPlayer.StorageWithdrawOpcode: // 0x0365 (8B total: 2 id + 2 storeIndex + 4 amount)
+                    byte[] wdr = await ReadExactAsync(stream, 6, _cts.Token);
+                    _storageWithdraws.Writer.TryWrite((BinaryPrimitives.ReadUInt16LittleEndian(wdr.AsSpan(0, 2)),
+                        BinaryPrimitives.ReadInt32LittleEndian(wdr.AsSpan(2, 4))));
+                    break;
+                case RathenaPlayer.StorageCloseOpcode: // 0x0193 (2B total)
+                    _storageCloses.Writer.TryWrite(true);
                     break;
                 default:
                     throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "Unexpected client packet 0x{0:X4}", id));

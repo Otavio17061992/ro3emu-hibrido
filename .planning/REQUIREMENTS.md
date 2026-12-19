@@ -39,9 +39,9 @@
 
 ### Phase 5: RO1 NPCs & Dialogues
 
-- [ ] **NPC-01**: Forward RO3 clicks on hybrid rAthena NPCs to rAthena (`CZ_CONTACTNPC` `0x0090`) without failing native `worldData.Npc` checks.
-- [ ] **NPC-02**: Bridge dynamic server-authored rAthena NPC dialogues and menus (`0x00B4` say, `0x00B5` next, `0x00B6` close, `0x00B7` menu, `0x00B8` choose, `0x00B9` next ack) into the RO3 client UI (via client hook or dialog bridge).
-- [ ] **NPC-03**: Support core RO1 utility NPCs: Kafra (teleport & storage), Healer, and basic NPC buy/sell shops.
+- [x] **NPC-01**: Forward RO3 clicks on hybrid rAthena NPCs to rAthena (`CZ_CONTACTNPC` `0x0090`) without failing native `worldData.Npc` checks.
+- [x] **NPC-02**: Bridge dynamic server-authored rAthena NPC dialogues and menus (`0x00B4` say, `0x00B5` next, `0x00B6` close, `0x00B7` menu, `0x00B8` choose, `0x00B9` next ack) into the RO3 client UI (via client hook or dialog bridge).
+- [x] **NPC-03**: Support core RO1 utility NPCs: Kafra (teleport & storage), Healer, and basic NPC buy/sell shops.
 
 ### Phase 6: RO1 Skills
 
@@ -68,9 +68,9 @@
 | ITEM-01 | Phase 4 | Claude (ground-drop visual/click design + packets) | Complete (04-01, 04-02, 04-03, 04-04) |
 | ITEM-02 | Phase 4 | Claude (inventory packets) + Gemini (item mapping table) | Complete (04-01, 04-02, 04-03, 04-04) |
 | ITEM-03 | Phase 4 | Gemini / Claude | Complete (04-01, 04-02, 04-03, 04-04) |
-| NPC-01 | Phase 5 | Claude (NPC click hook & `INpcInteractionHandler`) | Pending |
-| NPC-02 | Phase 5 | Claude (mandatory: `Ro3Emu.ClientHooks` dynamic dialog UI) | Pending |
-| NPC-03 | Phase 5 | Claude (Kafra/shop packets) + Gemini (tests/docs) | Pending |
+| NPC-01 | Phase 5 | Claude (NPC click hook & `INpcInteractionHandler`) | Complete (05-01..05-05) |
+| NPC-02 | Phase 5 | Claude (mandatory: `Ro3Emu.ClientHooks` dynamic dialog UI) | Complete (05-01..05-05) |
+| NPC-03 | Phase 5 | Claude (Kafra/shop packets) + Gemini (tests/docs) | Complete (05-01..05-05) |
 | SKIL-01 | Phase 6 | Claude (skill list packets) + Gemini (skill mapping table) | Pending |
 | SKIL-02 | Phase 6 | Claude (cast/ground packets + client hooks) | Pending |
 

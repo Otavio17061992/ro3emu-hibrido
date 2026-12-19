@@ -666,4 +666,159 @@ public sealed class RathenaProtocolTests
     [InlineData(0x0100u, 0)] // Headgear -> no RO3 grid
     public void HybridInventoryGridOfMapsRo1EquipPosBitsToRo3Grids(uint wearState, int expectedGrid) =>
         Assert.Equal(expectedGrid, HybridInventory.GridOf(wearState));
+
+    [Theory]
+    [InlineData(0x00B4, -1)]
+    [InlineData(0x00B5, 6)]
+    [InlineData(0x00B6, 6)]
+    [InlineData(0x00B7, -1)]
+    [InlineData(0x0142, 6)]
+    [InlineData(0x01D4, 6)]
+    [InlineData(0x08D6, 6)]
+    [InlineData(0x01B3, 67)]
+    [InlineData(0x00C4, 6)]
+    [InlineData(0x00C6, -1)]
+    [InlineData(0x00C7, -1)]
+    [InlineData(0x00CA, 3)]
+    [InlineData(0x00CB, 3)]
+    [InlineData(0x00F2, 6)]
+    [InlineData(0x0A0A, 57)]
+    [InlineData(0x00F6, 8)]
+    [InlineData(0x00F8, 2)]
+    public void RoPacketTableEmptyKnowsPhase5NpcShopAndStoragePacketLengths(ushort opcode, int expectedLength) =>
+        Assert.Equal(expectedLength, RoPacketTable.Empty.Length(opcode));
+
+    [Fact]
+    public void TryParseNpcDialogPacketsDecodeLatin1ClampLengthAndRejectInvalidBuffers()
+    {
+        // 0x00B4 with Latin-1 Portuguese accents + trailing bytes beyond declared packet length
+        byte[] say = FakeRathenaServer.BuildNpcSay(110_000_010, "Olá Poção!");
+        var parsedSay = RathenaPlayer.TryParseNpcSayPacket(say);
+        Assert.NotNull(parsedSay);
+        Assert.Equal(110_000_010u, parsedSay.NpcId);
+        Assert.Equal("Olá Poção!", parsedSay.Message);
+
+        byte[] sayClamped = [.. say, (byte)'X', (byte)'Y'];
+        Pkt.W16(sayClamped, 2, (ushort)(8 + 3)); // clamp to "Ol\xE1" (3 Latin-1 bytes)
+        Assert.Equal("Olá", RathenaPlayer.TryParseNpcSayPacket(sayClamped)?.Message);
+        Assert.Null(RathenaPlayer.TryParseNpcSayPacket(new byte[7]));
+        Assert.Null(RathenaPlayer.TryParseNpcSayPacket(new byte[8]));
+
+        // 0x00B5, 0x00B6, 0x0142, 0x01D4, 0x08D6
+        Assert.Equal(110_000_010u, RathenaPlayer.TryParseNpcWaitNextPacket(FakeRathenaServer.BuildNpcWaitNext(110_000_010))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseNpcWaitNextPacket(new byte[5]));
+        Assert.Null(RathenaPlayer.TryParseNpcWaitNextPacket(new byte[6]));
+
+        Assert.Equal(110_000_010u, RathenaPlayer.TryParseNpcClosePromptPacket(FakeRathenaServer.BuildNpcClosePrompt(110_000_010))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseNpcClosePromptPacket(new byte[5]));
+
+        Assert.Equal(110_000_010u, RathenaPlayer.TryParseNpcInputIntPacket(FakeRathenaServer.BuildNpcInputInt(110_000_010))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseNpcInputIntPacket(new byte[5]));
+
+        Assert.Equal(110_000_010u, RathenaPlayer.TryParseNpcInputStrPacket(FakeRathenaServer.BuildNpcInputStr(110_000_010))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseNpcInputStrPacket(new byte[5]));
+
+        Assert.Equal(110_000_010u, RathenaPlayer.TryParseNpcClearDialogPacket(FakeRathenaServer.BuildNpcClearDialog(110_000_010))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseNpcClearDialogPacket(new byte[5]));
+
+        // 0x00B7 menu with Latin-1 + length clamping
+        byte[] menu = FakeRathenaServer.BuildNpcMenuList(110_000_010, "Salvar:Armazém::Sair:");
+        var parsedMenu = RathenaPlayer.TryParseNpcMenuListPacket(menu);
+        Assert.NotNull(parsedMenu);
+        Assert.Equal(110_000_010u, parsedMenu.NpcId);
+        Assert.Equal("Salvar:Armazém::Sair:", parsedMenu.RawMenu);
+
+        byte[] menuClamped = [.. menu, (byte)'Z'];
+        Pkt.W16(menuClamped, 2, (ushort)(8 + 6));
+        Assert.Equal("Salvar", RathenaPlayer.TryParseNpcMenuListPacket(menuClamped)?.RawMenu);
+        Assert.Null(RathenaPlayer.TryParseNpcMenuListPacket(new byte[7]));
+        Assert.Null(RathenaPlayer.TryParseNpcMenuListPacket(new byte[8]));
+
+        // 0x01B3 cutin (67 bytes, NUL-trimmed 64-byte image name + type)
+        var cutin = RathenaPlayer.TryParseNpcCutinPacket(FakeRathenaServer.BuildNpcCutin("kafra_01", 2));
+        Assert.NotNull(cutin);
+        Assert.Equal("kafra_01", cutin.ImageName);
+        Assert.Equal((byte)2, cutin.CutinType);
+        Assert.Null(RathenaPlayer.TryParseNpcCutinPacket(new byte[66]));
+        Assert.Null(RathenaPlayer.TryParseNpcCutinPacket(new byte[67]));
+    }
+
+    [Fact]
+    public void TryParseShopAndStoragePacketsDecodeClampLengthAndRejectInvalidBuffers()
+    {
+        Assert.Equal(110_000_020u, RathenaPlayer.TryParseShopDealTypePacket(FakeRathenaServer.BuildShopDealType(110_000_020))?.NpcId);
+        Assert.Null(RathenaPlayer.TryParseShopDealTypePacket(new byte[5]));
+
+        // 0x00C6 buy list (13-byte entries) + declared length clamping
+        RathenaShopBuyEntry[] buys =
+        [
+            new(Price: 50, DiscountPrice: 38, ItemType: RathenaEvents.ItHealing, ItemId: 501),
+            new(Price: 60, DiscountPrice: 45, ItemType: RathenaEvents.ItUsable, ItemId: 601),
+        ];
+        byte[] buyFrame = FakeRathenaServer.BuildShopBuyList(buys);
+        var parsedBuys = RathenaPlayer.TryParseShopBuyListPacket(buyFrame);
+        Assert.NotNull(parsedBuys);
+        Assert.Equal(2, parsedBuys.Items.Count);
+        Assert.Equal(buys[0], parsedBuys.Items[0]);
+        Assert.Equal(buys[1], parsedBuys.Items[1]);
+
+        byte[] buyClamped = [.. buyFrame];
+        Pkt.W16(buyClamped, 2, 4 + 13 + 5); // only 1 full 13B entry fits before declared end
+        var parsedBuyClamped = RathenaPlayer.TryParseShopBuyListPacket(buyClamped);
+        Assert.NotNull(parsedBuyClamped);
+        Assert.Single(parsedBuyClamped.Items);
+        Assert.Null(RathenaPlayer.TryParseShopBuyListPacket(new byte[3]));
+        Assert.Null(RathenaPlayer.TryParseShopBuyListPacket(new byte[4]));
+
+        // 0x00C7 sell list (10-byte entries) + declared length clamping
+        RathenaShopSellEntry[] sells =
+        [
+            new(Index: 2, Price: 25, OverchargePrice: 31),
+            new(Index: 3, Price: 3, OverchargePrice: 4),
+        ];
+        byte[] sellFrame = FakeRathenaServer.BuildShopSellList(sells);
+        var parsedSells = RathenaPlayer.TryParseShopSellListPacket(sellFrame);
+        Assert.NotNull(parsedSells);
+        Assert.Equal(2, parsedSells.Items.Count);
+        Assert.Equal(sells[0], parsedSells.Items[0]);
+        Assert.Equal(sells[1], parsedSells.Items[1]);
+
+        byte[] sellClamped = [.. sellFrame];
+        Pkt.W16(sellClamped, 2, 4 + 10 + 4);
+        Assert.Single(RathenaPlayer.TryParseShopSellListPacket(sellClamped)!.Items);
+        Assert.Null(RathenaPlayer.TryParseShopSellListPacket(new byte[3]));
+        Assert.Null(RathenaPlayer.TryParseShopSellListPacket(new byte[4]));
+
+        // 0x00CA / 0x00CB
+        Assert.Equal(ShopBuyResultEvent.FailMoney, RathenaPlayer.TryParseShopBuyResultPacket(FakeRathenaServer.BuildShopBuyResult(1))?.Result);
+        Assert.Null(RathenaPlayer.TryParseShopBuyResultPacket(new byte[2]));
+        Assert.Equal((byte)0, RathenaPlayer.TryParseShopSellResultPacket(FakeRathenaServer.BuildShopSellResult(0))?.Result);
+        Assert.Null(RathenaPlayer.TryParseShopSellResultPacket(new byte[2]));
+
+        // 0x00F2 storage count
+        var count = RathenaPlayer.TryParseStorageCountPacket(FakeRathenaServer.BuildStorageCount(12, 600));
+        Assert.NotNull(count);
+        Assert.Equal(((ushort)12, (ushort)600), (count.Used, count.Max));
+        Assert.Null(RathenaPlayer.TryParseStorageCountPacket(new byte[5]));
+        Assert.Null(RathenaPlayer.TryParseStorageCountPacket(new byte[6]));
+
+        // 0x0A0A 57B storage item added
+        var added = RathenaPlayer.TryParseStorageItemAddedPacket(FakeRathenaServer.BuildStorageItemAdded(
+            index: 1, amount: 50, itemId: 501, itemType: RathenaEvents.ItHealing, refine: 4, identified: true, damaged: false));
+        Assert.NotNull(added);
+        Assert.Equal(((ushort)1, 50, 501u, RathenaEvents.ItHealing, (byte)4, true, false),
+            (added.Index, added.Amount, added.ItemId, added.ItemType, added.Refine, added.Identified, added.Damaged));
+        Assert.Null(RathenaPlayer.TryParseStorageItemAddedPacket(new byte[56]));
+        Assert.Null(RathenaPlayer.TryParseStorageItemAddedPacket(new byte[57]));
+
+        // 0x00F6 storage item removed & 0x00F8 storage closed
+        var removed = RathenaPlayer.TryParseStorageItemRemovedPacket(FakeRathenaServer.BuildStorageItemRemoved(1, 20));
+        Assert.NotNull(removed);
+        Assert.Equal(((ushort)1, 20u), (removed.Index, removed.Amount));
+        Assert.Null(RathenaPlayer.TryParseStorageItemRemovedPacket(new byte[7]));
+
+        Assert.NotNull(RathenaPlayer.TryParseStorageClosedPacket(FakeRathenaServer.BuildStorageClosed()));
+        Assert.Null(RathenaPlayer.TryParseStorageClosedPacket(new byte[1]));
+        Assert.Null(RathenaPlayer.TryParseStorageClosedPacket(new byte[2]));
+    }
 }

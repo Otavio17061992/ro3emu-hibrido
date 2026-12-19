@@ -10,7 +10,7 @@ Six vertical gameplay phases following `docs/hybrid/BRIEF.md`, progressing from 
 - [x] **Phase 2: RO1 Combat** — Bridge normal attacks (`0x0437`), rAthena damage/HP/death (`0x08C8`, `0x0977`, `0x0080`), and player death/respawn into 3D combat visuals.
 - [x] **Phase 3: RO1 Progression** — Sync authoritative RO1 Base/Job EXP, levels, HP/SP, and stat allocation (cap 99, RO1 costs) with the RO3 character window.
 - [x] **Phase 4: RO1 Items & Drops** — Render and pick up rAthena floor drops, sync RO1 inventory/weight/zeny, and use RO1 potions/consumables.
-- [ ] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
+- [x] **Phase 5: RO1 NPCs & Dialogues** — Bridge rAthena NPC clicks, dynamic server-driven dialogues/menus, Kafra teleport/storage, Healer, and NPC shops.
 - [ ] **Phase 6: RO1 Skills** — Sync RO1 skill trees and execute targeted/ground skills from the RO1 top hotbar using rAthena rules and visual feedback.
 
 - [ ] **Phase 7: RO1 Equipment Window (Alt+E)** — An RO1-style equipment window: all 10 RO1 wear slots (3 headgear, weapon, shield, armor, garment, shoes, 2 accessories) with item name and refine `+N`, drag-and-drop equip/unequip, drag out of the bag to drop, and no RO3-only actions.
@@ -107,10 +107,10 @@ Plans:
 
 Plans:
 - [x] 05-01-PLAN.md — Shared linked `77020`/`77021` `HybridNpcProtocol.cs` codec (top-level sealed DTOs, `long Zeny`, `‹`/`›` + `^RRGGBB` converter, 1-based colon-menu parser), `HybridItemMap.ResolveName(int, GameData?)` + `item_names.json`, `HybridBridges` DI refactor (`HybridSync` 14 → 11 deps), and unit tests (`**Executor:** gemini`)
-- [ ] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + length-clamped `Encoding.Latin1` pure `TryParse*` parsers (`**Executor:** claude`)
-- [ ] 05-03-PLAN.md — Server `HybridWorldMirror.TryGetNpc` (`CleanNpcName`), `HybridInventory.GetBagSlotsSnapshot` (`WearState != 0`), `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine, `CloseSession` & `CloseAndPublishAsync`), and `HybridSync` wiring (`invType == 2` routing, 11 deps) (`**Executor:** claude`)
-- [ ] 05-04-PLAN.md — `Ro3Emu.ClientHooks` (`ServerImAdapter` `77020`/`77021`, `LuaPatches` `Action 53`/`39` hybrid guard, `Ro1NpcUi` Dialog/Shop/Storage overlay, optional `HybridCombat.NpcLocked`) and live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
-- [ ] 05-05-PLAN.md — `FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests` parser tests, `HybridNpcTests` loopback suite (`NPC-01`..`NPC-03` + non-hybrid isolation), `AnalyzerBaseline` & full CI verification, and Phase 5 closure (`**Executor:** gemini`)
+- [x] 05-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `PACKETVER 20200401` NPC/Shop/Storage `RoPacketTable.Manual`, `RathenaEvents.cs` (`InvTypeStorage = 2`), and `RathenaPlayer.Npc.cs` senders + length-clamped `Encoding.Latin1` pure `TryParse*` parsers (`**Executor:** claude`)
+- [x] 05-03-PLAN.md — Server `HybridWorldMirror.TryGetNpc` (`CleanNpcName`), `HybridInventory.GetBagSlotsSnapshot` (`WearState != 0`), `HybridNpc` (`32700` `Order=-90`, `77021` `IMessageModule`, `77020` state machine, `CloseSession` & `CloseAndPublishAsync`), and `HybridSync` wiring (`invType == 2` routing, 11 deps) (`**Executor:** claude`)
+- [x] 05-04-PLAN.md — `Ro3Emu.ClientHooks` (`ServerImAdapter` `77020`/`77021`, `LuaPatches` `Action 53`/`39` hybrid guard, `Ro1NpcUi` Dialog/Shop/Storage overlay, optional `HybridCombat.NpcLocked`) and live Prontera verification (`A5`–`A8`) (`**Executor:** claude`)
+- [x] 05-05-PLAN.md — `FakeRathenaServer` Phase 5 fixtures, `RathenaProtocolTests` parser tests, `HybridNpcTests` loopback suite (`NPC-01`..`NPC-03` + non-hybrid isolation), `AnalyzerBaseline` & full CI verification, and Phase 5 closure (`**Executor:** gemini`)
 
 ### Phase 6: RO1 Skills
 **Goal**: Cast active RO1 skills directly from the F1–F12 top hotbar with rAthena cast times, SP costs, cooldowns, and effects.
@@ -147,6 +147,6 @@ Plans:
 | 2. RO1 Combat | 3/3 | Complete | 2026-12-14 |
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 4/4 | Complete | 2026-12-14 |
-| 5. RO1 NPCs & Dialogues | 1/5 | In progress (05-02..05-04 Claude handoff) | - |
+| 5. RO1 NPCs & Dialogues | 5/5 | Complete | 2026-12-19 |
 | 6. RO1 Skills | 0/0 | Not started | - |
 | 7. RO1 Equipment Window (Alt+E) | 0/4 | Not started | - |
