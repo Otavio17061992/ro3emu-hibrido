@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Romsg;
 using Ro3Emu.Server.Data;
 using Ro3Emu.Server.Data.Config;
 using Ro3Emu.Server.Game;
@@ -12,7 +13,7 @@ namespace Ro3Emu.Server.Rathena;
 /// <list type="bullet">
 /// <item>a status icon (0x0983 / 0x0196; the Healer's Blessing and Increase AGI) becomes the RO3 buff of the same skill,
 /// display only (<see cref="BuffService.AddDisplayOnlyAsync"/>), at the RO1 level clamped to the RO3 rows, with the
-/// skill's cast glow when RO3 has one (<see cref="BuffService.PlayDisplayEffectAsync"/>);</item>
+/// skill's glow when RO3 has one (<see cref="ShowSkillGlowAsync"/>);</item>
 /// <item>a hair style (0x01D7 LOOK_HAIR; the Stylist, @hairstyle) becomes the RO3 default hair of the same rank: RO1
 /// style n is the n-th hair (id order) of the role's sex, wrapping when RO1 has more (inferred mapping).</item>
 /// </list>
@@ -20,17 +21,12 @@ namespace Ro3Emu.Server.Rathena;
 /// on 77022 (<see cref="HybridTintProtocol"/>) with every player of the scene whenever one changes or arrives.
 /// </summary>
 public sealed partial class HybridLooks(
-    BuffService buffs, WardrobeService wardrobe, GameData data, RathenaLink link, SessionRegistry sessions, ILogger<HybridLooks> log)
+    BuffService buffs, CombatService combat, WardrobeService wardrobe, GameData data, RathenaLink link, SessionRegistry sessions, ILogger<HybridLooks> log)
 {
     /// <summary>
     /// status.hpp efst_type → BuffConfig row of level 1 less one (row = base + level) and the highest RO3 level. RO3 rows by
     /// icon: icon_buff_acolyte_blessing 1400101-1400110, icon_buff_acolyte_increase_agi 1401001-1401010, and so on.
     /// </summary>
-    /// <summary>enum_BuffTimeType Start: a BuffBehaviorConfig row played once as the buff begins.</summary>
-    private const long StartEffect = 1;
-    /// <summary>How long the cast glow's widget lives; the prefab ends on its own (inferred).</summary>
-    private const int CastEffectMs = 3000;
-
     private static readonly FrozenDictionary<ushort, (int Base, int MaxLevel)> Icons = new Dictionary<ushort, (int, int)>
     {
         [9] = (1401500, 5),    // EFST_ANGELUS → Angelus
@@ -68,18 +64,31 @@ public sealed partial class HybridLooks(
         // 0x0196 starts carry no time; rAthena sends 9999 ms for an endless status (clif_status_change_sub).
         int ms = ev.RemainMs > 0 ? ev.RemainMs : 9999;
         await buffs.AddDisplayOnlyAsync(session, icon.Base + level, ms);
-        await PlayCastEffectAsync(session, icon.Base + 1);
+        // the skill's glow: RO3 draws it as the cast's hit effect, the buff has none
+        await ShowSkillGlowAsync(session, icon.Base + level);
         LogStatus(log, session.Role.Name, ev.Efst, icon.Base + level, ms);
     }
 
+    private long _glowHits;
+
     /// <summary>
-    /// The skill's cast glow: BuffBehaviorConfig keeps it under the skill's level-1 BuffConfig id (1400101
-    /// fx_buff_angelblessing, 1401001 fx_skill_holylight), a Start (_iType 1) row. Statuses without one show none.
+    /// The glow of a support skill rAthena cast on the player (the Healer's Blessing, Increase AGI). RO3 draws it as the
+    /// skill's hit effect (EffectData show*100+k with m_kActionDamge: 1400102 fx_buff_angelblessing, 1401004
+    /// fx_buff_increaseagi), played on the units a 31101 SkillHit names; the buff carries none (BuffConfig _kStartEffect is
+    /// empty). The same zero-value DamageShare entry as a RO3 buff-only cast (CombatEffectsService.ShowBuffHitAsync), with
+    /// the player as its own source. Nothing is sent when the show has no drawn hit entry (CombatService.BuffHitEffect).
     /// </summary>
-    private Task PlayCastEffectAsync(GameSession session, int behaviorId) =>
-        BuffBehaviorConfig.Get(data, behaviorId)?.Type == StartEffect
-            ? buffs.PlayDisplayEffectAsync(session, behaviorId, CastEffectMs)
-            : Task.CompletedTask;
+    private Task ShowSkillGlowAsync(GameSession p, int skillConfigId)
+    {
+        if (p.Role is not { } role || SkillConfig.Get(data, skillConfigId) is not { } skill
+            || combat.BuffHitEffect(skill.ScriptShow) is not (> 0 and var show)) return Task.CompletedTask;
+        var hit = new SkillHitInfo
+        {
+            SrcID = role.Id, SkillId = skillConfigId, ShowPoint = show, Split = 1, SessionId = Interlocked.Increment(ref _glowHits),
+            Dsts = { new DamageInfo { DstID = role.Id, DamageType = DamageType.DamageShare, HitResult = DamageHitResult.Normal, DstElement = 1 } },
+        };
+        return combat.ToPlayerAndViewersAsync(p, CombatService.SkillHit, hit);
+    }
 
     public async Task ApplySpriteAsync(GameSession session, SpriteChangedEvent ev)
     {
