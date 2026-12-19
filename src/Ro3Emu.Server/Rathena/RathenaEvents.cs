@@ -95,6 +95,9 @@ public static class RathenaEvents
     /// 0x0B08..0x0B0B packets).</summary>
     public const byte InvTypeInventory = 0, InvTypeCart = 1, InvTypeStorage = 2, InvTypeGuildStorage = 3;
 
+    /// <summary>map.hpp enum look_type: LOOK_HAIR 1, LOOK_HAIR_COLOR 6, LOOK_CLOTHES_COLOR 7.</summary>
+    public const byte LookHair = 1, LookHairColor = 6, LookClothesColor = 7;
+
     /// <summary>common/mmo.hpp enum item_types: IT_HEALING 0, IT_USABLE 2, IT_ETC 3, IT_ARMOR 4, IT_WEAPON 5, IT_CARD 6,
     /// IT_PETEGG 7, IT_PETARMOR 8, IT_AMMO 10, IT_DELAYCONSUME 11, IT_SHADOWGEAR 12, IT_CASH 18.</summary>
     public const byte ItHealing = 0, ItUsable = 2, ItEtc = 3, ItArmor = 4, ItWeapon = 5, ItCard = 6, ItPetEgg = 7, ItPetArmor = 8;
@@ -318,3 +321,18 @@ public sealed record StorageItemRemovedEvent(ushort Index, uint Amount) : Rathen
 
 /// <summary>ZC_CLOSE_STORE 0x00F8, 2 bytes (storage.cpp storage_storageclose).</summary>
 public sealed record StorageClosedEvent : RathenaEvent;
+
+/// <summary>
+/// A status icon of the player itself turned on or off (clif.cpp clif_status_change_sub): ZC_MSG_STATE_CHANGE3 0x0983,
+/// 29 bytes (efst 2, aid 4, state 8, total ms 9, remain ms 13, val1..3 17/21/25; display_status_timers on),
+/// ZC_MSG_STATE_CHANGE2 0x043F, 25 bytes (remain ms 9, val1..3 13/17/21) or ZC_MSG_STATE_CHANGE 0x0196, 9 bytes (no
+/// times: the end of a status). <paramref name="Efst"/> is status.hpp efst_type; <paramref name="Val1"/> is the level
+/// for skill statuses (sc_start SC_BLESSING,time,10).
+/// </summary>
+public sealed record StatusIconEvent(ushort Efst, uint Aid, bool On, int RemainMs, int Val1) : RathenaEvent;
+
+/// <summary>
+/// ZC_SPRITE_CHANGE2 0x01D7, 15 bytes (clif.cpp clif_sprite_change): aid 2, type 6 (map.hpp look_type), val 7, val2 11.
+/// Sent by script changelook (preview) and setlook (saved) and @hairstyle / @haircolor / @dye.
+/// </summary>
+public sealed record SpriteChangedEvent(uint Aid, byte LookType, int Value, int Value2) : RathenaEvent;

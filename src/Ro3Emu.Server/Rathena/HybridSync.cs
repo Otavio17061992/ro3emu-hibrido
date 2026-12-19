@@ -161,6 +161,8 @@ public sealed partial class HybridSync(
             case StatusChangeAckEvent ack: bridges.Progression.ApplyStatusAck(account, ack, self.Progression); break;
             case StatParamChangedEvent stat: bridges.Progression.ApplyStatParam(account, player, stat, self.Progression); break;
             case UnitEffectEvent fx: HybridProgression.ApplyUnitEffect(player, fx, self.Progression); break;
+            case StatusIconEvent icon: loop.PostOwned(session, () => bridges.Looks.ApplyStatusAsync(session, icon), "hybrid status icon"); break;
+            case SpriteChangedEvent look: loop.PostOwned(session, () => bridges.Looks.ApplySpriteAsync(session, look), "hybrid look"); break;
             case ChatReplyEvent reply: loop.PostOwned(session, () => GmCommands.ReplyAsync(session, reply.Text), "hybrid chat"); break;
             default:
                 // NPC events and the storage lists (invType 2) first: the bag ignores lists of other types
@@ -229,6 +231,7 @@ public sealed partial class HybridSync(
         bridges.Progression.Clear(account);
         bridges.Inventory.Clear(account);
         bridges.Npc.Clear(account);
+        bridges.Looks.Clear(account);
         _pendingWarps.Remove(account);
     }
 

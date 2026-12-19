@@ -9,11 +9,13 @@ public sealed class HybridBridges(
     HybridCombat combat,
     HybridProgression progression,
     HybridInventory inventory,
-    HybridNpc npc)
+    HybridNpc npc,
+    HybridLooks looks)
 {
     public HybridWorldMirror Mirror => mirror;
     public HybridCombat Combat => combat;
     public HybridProgression Progression => progression;
     public HybridInventory Inventory => inventory;
     public HybridNpc Npc => npc;
+    public HybridLooks Looks => looks;
 }

@@ -580,6 +580,8 @@ public sealed partial class RathenaPlayer : IDisposable
             0x0ACB => TryParseLongLongParChangePacket(d),
             0x019B => TryParseUnitEffectPacket(d),
             0x008E or 0x02C1 => TryParseChatReplyPacket(d),
+            0x0983 or 0x043F or 0x0196 => TryParseStatusIconPacket(d),
+            0x01D7 => TryParseSpriteChangePacket(d),
             _ => null,
         };
         if (ev is null)
@@ -587,6 +589,9 @@ public sealed partial class RathenaPlayer : IDisposable
             HandleInventoryPacket(id, d);
             return;
         }
+        // Other units' icons and looks: their own RO3 sessions show them (another player) or RO3 has no place for them.
+        if (ev is StatusIconEvent { Aid: var iconAid } && iconAid != Character.AccountId) return;
+        if (ev is SpriteChangedEvent { Aid: var lookAid } && lookAid != Character.AccountId) return;
         if (ev is StatParamChangedEvent stat)
         {
             if (RathenaEvents.IsTrackedInventoryParam(stat.VarId))
@@ -718,6 +723,25 @@ public sealed partial class RathenaPlayer : IDisposable
 
     /// <summary>rAthena's CHAT_SIZE_MAX (255 + 1) less the NUL: a longer line is refused there.</summary>
     private const int MaxChatBytes = 255;
+
+    /// <summary>0x0983 / 0x043F / 0x0196, see <see cref="StatusIconEvent"/>; a start without timers (0x0196 state 1) has no time.</summary>
+    internal static StatusIconEvent? TryParseStatusIconPacket(byte[] d)
+    {
+        if (d.Length < 9) return null;
+        ushort id = Pkt.U16(d, 0);
+        bool on = d[8] != 0;
+        return id switch
+        {
+            0x0983 when d.Length >= 29 => new StatusIconEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), on, Pkt.I32(d, 13), Pkt.I32(d, 17)),
+            0x043F when d.Length >= 25 => new StatusIconEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), on, Pkt.I32(d, 9), Pkt.I32(d, 13)),
+            0x0196 => new StatusIconEvent(Pkt.U16(d, 2), Pkt.U32(d, 4), on, 0, 0),
+            _ => null,
+        };
+    }
+
+    /// <summary>ZC_SPRITE_CHANGE2 0x01D7, see <see cref="SpriteChangedEvent"/>.</summary>
+    internal static SpriteChangedEvent? TryParseSpriteChangePacket(byte[] d) =>
+        d.Length < 15 || Pkt.U16(d, 0) != 0x01D7 ? null : new SpriteChangedEvent(Pkt.U32(d, 2), d[6], Pkt.I32(d, 7), Pkt.I32(d, 11));
 
     /// <summary>ZC_NOTIFY_EFFECT 0x019B: aid 2, effectId 6.</summary>
     internal static UnitEffectEvent? TryParseUnitEffectPacket(byte[] d) =>

@@ -401,6 +401,37 @@ public sealed class RathenaProtocolTests
         Assert.Null(RathenaPlayer.TryParseUnitEffectPacket(new byte[10]));
     }
 
+    /// <summary>clif.cpp clif_status_change_sub: 0x0983 efst 2, aid 4, state 8, total 9, remain 13, val1 17; 0x0196 ends.</summary>
+    [Fact]
+    public void StatusIconAndSpriteChangePacketsParse()
+    {
+        var on = new byte[29];
+        BinaryPrimitives.WriteUInt16LittleEndian(on, 0x0983);
+        BinaryPrimitives.WriteUInt16LittleEndian(on.AsSpan(2), 10); // EFST_BLESSING
+        BinaryPrimitives.WriteUInt32LittleEndian(on.AsSpan(4), 2_000_001);
+        on[8] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(on.AsSpan(9), 600_000);
+        BinaryPrimitives.WriteInt32LittleEndian(on.AsSpan(13), 599_000);
+        BinaryPrimitives.WriteInt32LittleEndian(on.AsSpan(17), 10);
+        var icon = RathenaPlayer.TryParseStatusIconPacket(on);
+        Assert.Equal(new StatusIconEvent(10, 2_000_001, true, 599_000, 10), icon);
+        Assert.Null(RathenaPlayer.TryParseStatusIconPacket(on[..28]));
+
+        var off = new byte[9];
+        BinaryPrimitives.WriteUInt16LittleEndian(off, 0x0196);
+        BinaryPrimitives.WriteUInt16LittleEndian(off.AsSpan(2), 12); // EFST_INC_AGI
+        BinaryPrimitives.WriteUInt32LittleEndian(off.AsSpan(4), 2_000_001);
+        Assert.Equal(new StatusIconEvent(12, 2_000_001, false, 0, 0), RathenaPlayer.TryParseStatusIconPacket(off));
+
+        var look = new byte[15];
+        BinaryPrimitives.WriteUInt16LittleEndian(look, 0x01D7);
+        BinaryPrimitives.WriteUInt32LittleEndian(look.AsSpan(2), 2_000_001);
+        look[6] = RathenaEvents.LookHair;
+        BinaryPrimitives.WriteInt32LittleEndian(look.AsSpan(7), 7);
+        Assert.Equal(new SpriteChangedEvent(2_000_001, RathenaEvents.LookHair, 7, 0), RathenaPlayer.TryParseSpriteChangePacket(look));
+        Assert.Null(RathenaPlayer.TryParseSpriteChangePacket(look[..14]));
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 2)]
