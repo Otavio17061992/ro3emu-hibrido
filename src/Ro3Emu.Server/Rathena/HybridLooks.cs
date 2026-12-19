@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using Ro3Emu.Server.Data;
 using Ro3Emu.Server.Game;
 using Ro3Emu.Server.Game.Bots;
+using Ro3Emu.ClientHooks;
 
 namespace Ro3Emu.Server.Rathena;
 
@@ -13,9 +14,11 @@ namespace Ro3Emu.Server.Rathena;
 /// <item>a hair style (0x01D7 LOOK_HAIR; the Stylist, @hairstyle) becomes the RO3 default hair of the same rank: RO1
 /// style n is the n-th hair (id order) of the role's sex, wrapping when RO1 has more (inferred mapping).</item>
 /// </list>
-/// Hair and clothes colors have no RO3 table; they are kept for the client tint (inferred: not drawn yet).
+/// Hair and clothes colors have no RO3 table: the client tints the RO3 hair and body (Ro3Emu.ClientHooks ColorTint), told
+/// on 77022 (<see cref="HybridTintProtocol"/>) with every player of the scene whenever one changes or arrives.
 /// </summary>
-public sealed partial class HybridLooks(BuffService buffs, WardrobeService wardrobe, GameData data, ILogger<HybridLooks> log)
+public sealed partial class HybridLooks(
+    BuffService buffs, WardrobeService wardrobe, GameData data, RathenaLink link, SessionRegistry sessions, ILogger<HybridLooks> log)
 {
     /// <summary>
     /// status.hpp efst_type → BuffConfig row of level 1 less one (row = base + level) and the highest RO3 level. RO3 rows by
@@ -40,8 +43,10 @@ public sealed partial class HybridLooks(BuffService buffs, WardrobeService wardr
 
     private readonly Dictionary<string, (int HairColor, int ClothesColor)> _colors = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The last RO1 hair and clothes colors of an account (0 = none seen), for the client tint.</summary>
-    public (int HairColor, int ClothesColor) Colors(string account) => _colors.GetValueOrDefault(account);
+    /// <summary>The RO1 hair and clothes colors of an account: the last 0x01D7, else the character list's palettes (0 = none).</summary>
+    public (int HairColor, int ClothesColor) Colors(string account) =>
+        _colors.TryGetValue(account, out var c) ? c
+        : link.Player(account)?.Character is { } ch ? (ch.HairColor, ch.ClothesColor) : (0, 0);
 
     public async Task ApplyStatusAsync(GameSession session, StatusIconEvent ev)
     {
@@ -70,9 +75,11 @@ public sealed partial class HybridLooks(BuffService buffs, WardrobeService wardr
                 break;
             case RathenaEvents.LookHairColor:
                 _colors[account] = (ev.Value, Colors(account).ClothesColor);
+                await PublishSceneAsync(session.SceneEntry);
                 break;
             case RathenaEvents.LookClothesColor:
                 _colors[account] = (Colors(account).HairColor, ev.Value);
+                await PublishSceneAsync(session.SceneEntry);
                 break;
         }
     }
@@ -84,6 +91,26 @@ public sealed partial class HybridLooks(BuffService buffs, WardrobeService wardr
         if (hairs.Length == 0 || ro1Style <= 0) return null;
         return hairs[(ro1Style - 1) % hairs.Length];
     }
+
+    /// <summary>Scene.Loaded: the arrival learns the scene's colors and the scene the arrival's.</summary>
+    public Task OnSceneLoadedAsync(GameSession session) => PublishSceneAsync(session.SceneEntry);
+
+    /// <summary>Every player of <paramref name="scene"/> gets the colors of all of them (a scene holds few players here).</summary>
+    private async Task PublishSceneAsync(long scene)
+    {
+        var here = sessions.Players().Where(p => p.Role != null && p.SceneEntry == scene && !p.SceneLoading).ToList();
+        var entries = new List<HybridTintEntry>();
+        foreach (var p in here)
+        {
+            if (p.Account is not { } account || p.Role is not { } role) continue;
+            var (hair, clothes) = Colors(account);
+            if (hair > 0 || clothes > 0) entries.Add(new HybridTintEntry(role.Id, Byte(hair), Byte(clothes)));
+        }
+        var body = HybridTintProtocol.Encode(entries);
+        foreach (var p in here.Where(p => p.ReceivesMessages)) await p.SendGameRawAsync(HybridTintProtocol.DownMsgId, body);
+    }
+
+    private static byte Byte(int value) => (byte)Math.Clamp(value, 0, byte.MaxValue);
 
     public void Clear(string account) => _colors.Remove(account);
 

@@ -280,6 +280,7 @@ public sealed partial class HybridSync(
         await bridges.Progression.OnSceneLoadedAsync(s);
         await bridges.Inventory.FlushDropsAsync(s);
         await bridges.Inventory.OnSceneLoadedAsync(s);
+        await bridges.Looks.OnSceneLoadedAsync(s);
     }
 
     private async Task OnSceneResyncAsync(GameSession s)

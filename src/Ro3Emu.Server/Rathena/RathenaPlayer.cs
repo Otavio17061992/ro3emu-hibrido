@@ -271,7 +271,8 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private sealed record LoginTicket(uint LoginId1, uint Aid, uint LoginId2, byte Sex, int CharPort);
 
-    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level, int JobLevel, int Money);
+    private readonly record struct CharEntry(uint Cid, string Name, int Slot, int Job, int Level, int JobLevel, int Money,
+        int HairColor = 0, int ClothesColor = 0);
 
     private sealed record CharTicket(CharEntry Chosen, uint Cid, string Map, int MapPort);
 
@@ -345,9 +346,9 @@ public sealed partial class RathenaPlayer : IDisposable
                     if (d.Length <= 4) { listDone = true; break; }
                     for (int o = 4; o + 155 <= d.Length; o += 155) // CHARACTER_INFO, PACKETVER 20200401
                         // money: int32 at o + 12, joblevel: int32 at o + 24 (packets.hpp CHARACTER_INFO: GID, int64 exp, money,
-                        // int64 jobexp, joblevel)
+                        // int64 jobexp, joblevel); headpalette int16 at o + 84, bodypalette int16 at o + 86
                         chars.Add(new CharEntry(Pkt.U32(d, o), Pkt.Str(d, o + 88, 24), d[o + 118], Pkt.U16(d, o + 64), Pkt.U16(d, o + 72),
-                            Math.Max(1, Pkt.I32(d, o + 24)), Pkt.I32(d, o + 12)));
+                            Math.Max(1, Pkt.I32(d, o + 24)), Pkt.I32(d, o + 12), Pkt.U16(d, o + 84), Pkt.U16(d, o + 86)));
                     break;
                 case 0x08B9: // HC_SECOND_PASSWD_LOGIN: seed, AID, state
                     uint seed = Pkt.U32(d, 2);
@@ -418,7 +419,8 @@ public sealed partial class RathenaPlayer : IDisposable
                 var (x, y, _) = Pkt.PosDir(d, 6);
                 await map.SendAsync(Pkt.Make(2, 0x007D));
                 var c = chosen.Chosen;
-                var rc = new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y, c.JobLevel, c.Money);
+                var rc = new RathenaChar(ticket.Aid, chosen.Cid, c.Name, c.Job, c.Level, chosen.Map, x, y, c.JobLevel, c.Money,
+                    c.HairColor, c.ClothesColor);
                 var player = new RathenaPlayer(map, rc, log, clock);
                 player.Start();
                 LogEntered(log, c.Name, c.Job, c.Level, chosen.Map, x, y);
