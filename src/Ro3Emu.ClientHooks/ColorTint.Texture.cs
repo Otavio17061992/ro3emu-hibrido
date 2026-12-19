@@ -14,24 +14,17 @@ namespace Ro3Emu.ClientHooks
     {
         private static readonly string[] TextureProperties = { "_BaseMap", "_MainTex", "_BaseTex", "_Albedo" };
 
-        /// <summary>Material instance id → the texture property, its original texture and the dye last put on it.</summary>
-        private static readonly Dictionary<int, (int Property, Texture Original, Color Applied)> Retextured =
-            new Dictionary<int, (int, Texture, Color)>();
-        private static readonly Dictionary<(int Texture, Color Dye), Texture2D> Dyed = new Dictionary<(int, Color), Texture2D>();
+        /// <summary>Dyed copies by texture name and width (a reopened preview loads the same texture again) and dye.</summary>
+        private static readonly Dictionary<(string Texture, int Width, Color Dye), Texture2D> Dyed =
+            new Dictionary<(string, int, Color), Texture2D>();
 
+        /// <summary>The material's own texture, dyed where it is not skin, into <see cref="Block"/>.</summary>
         private static void TintClothes(Material material, Color dye)
         {
-            int id = material.GetInstanceID();
-            if (!Retextured.TryGetValue(id, out var state))
-            {
-                LogShader(material);
-                int property = FindTextureProperty(material);
-                if (property == 0) { Tint(material, dye); return; } // no texture: the whole color, as before
-                state = (property, material.GetTexture(property), Color.white);
-            }
-            if (state.Applied == dye || state.Original == null) return;
-            material.SetTexture(state.Property, dye == Color.white ? state.Original : DyedCopy(state.Original, dye));
-            Retextured[id] = (state.Property, state.Original, dye);
+            int property = FindTextureProperty(material);
+            if (property == 0) { Tint(material, dye); return; } // no texture: the whole color, as before
+            var original = material.GetTexture(property);
+            Block.SetTexture(property, dye == Color.white ? original : DyedCopy(original, dye));
         }
 
         private static int FindTextureProperty(Material material)
@@ -43,7 +36,7 @@ namespace Ro3Emu.ClientHooks
 
         private static Texture DyedCopy(Texture source, Color dye)
         {
-            var key = (source.GetInstanceID(), dye);
+            var key = (source.name, source.width, dye);
             if (Dyed.TryGetValue(key, out var made) && made != null) return made;
             made = ReadBack(source);
             var pixels = made.GetPixels32();

@@ -17,9 +17,11 @@ namespace Ro3Emu.ClientHooks
     /// (ColorTint.Preview).</item>
     /// </list>
     /// A unit is found through Lua (LC_UnitManager:GetInstance():GetUnit(uuid), its "transform"); a renderer belongs to
-    /// the hair when a transform between it and the unit is named "...hair..." (model_hair_*.prefab) and to the clothes
-    /// when one is named "...body..." (enum_RoleModelPartType Body). Re-checked twice a second, so a reloaded model (a new
-    /// outfit, a mount) is tinted again. Colors, part names and the skin test are inferred; the shaders' color
+    /// the hair when its material is a Model_Hair_* and to the clothes when it is a Model_Body_* (the part prefabs hang
+    /// under the body's transform, so a transform name took the head and the weapon for clothes). The tint goes into the
+    /// renderer's MaterialPropertyBlock, never into a copy of its material: the game animates the materials it holds
+    /// (the equipment preview fades in from a dark silhouette), and a copy stayed black. Re-checked twice a second, so a
+    /// reloaded model (a new outfit, a mount) is tinted again. Colors and the skin test are inferred; the shaders' color
     /// properties are logged once per shader for checking.
     /// </summary>
     internal static partial class ColorTint
@@ -56,8 +58,9 @@ namespace Ro3Emu.ClientHooks
 
         private static readonly ConcurrentQueue<byte[]> Inbound = new ConcurrentQueue<byte[]>();
         private static readonly Dictionary<long, HybridTintEntry> Wanted = new Dictionary<long, HybridTintEntry>();
-        /// <summary>Material instance id → its color before any tint, and the tint last put on it.</summary>
-        private static readonly Dictionary<int, (int Property, Color Original, Color Applied)> Painted = new Dictionary<int, (int, Color, Color)>();
+        /// <summary>(renderer instance id, material index) with a tint in its property block.</summary>
+        private static readonly HashSet<(int Renderer, int Index)> Touched = new HashSet<(int, int)>();
+        private static readonly MaterialPropertyBlock Block = new MaterialPropertyBlock();
         private static readonly HashSet<long> Cleared = new HashSet<long>();
         private static readonly HashSet<string> LoggedShaders = new HashSet<string>();
         private static float _next;
@@ -70,8 +73,7 @@ namespace Ro3Emu.ClientHooks
         {
             while (Inbound.TryDequeue(out _)) { }
             Wanted.Clear();
-            Painted.Clear();
-            Retextured.Clear();
+            Touched.Clear();
             Cleared.Clear();
             _previewTinted = false;
         }
@@ -117,49 +119,49 @@ namespace Ro3Emu.ClientHooks
         {
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
-                int part = PartOf(renderer.transform, root);
+                int part = PartOf(renderer);
                 if (part != 0) PaintRenderer(renderer, part, hair, clothes);
             }
         }
 
         private static void PaintRenderer(Renderer renderer, int part, Color hair, Color clothes)
         {
-            foreach (var material in renderer.materials)
+            var materials = renderer.sharedMaterials;
+            var dye = part == 1 ? hair : clothes;
+            for (int i = 0; i < materials.Length; i++)
             {
+                var material = materials[i];
                 // the blob shadow under the model (RO/Model/ModelShadowShaderSrp) is no part of it
                 if (material == null || material.shader == null || material.shader.name.Contains("Shadow", StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (part == 1) Tint(material, hair);
-                else TintClothes(material, clothes);
+                var key = (renderer.GetInstanceID(), i);
+                if (dye == Color.white && !Touched.Contains(key)) continue;
+                bool whole = materials.Length == 1; // one material: the renderer's own block, merged with the game's
+                if (whole) renderer.GetPropertyBlock(Block); else renderer.GetPropertyBlock(Block, i);
+                LogShader(material);
+                if (part == 1) Tint(material, dye);
+                else TintClothes(material, dye);
+                if (whole) renderer.SetPropertyBlock(Block); else renderer.SetPropertyBlock(Block, i);
+                if (dye == Color.white) Touched.Remove(key); else Touched.Add(key);
             }
         }
 
-        /// <summary>1 hair, 2 body (clothes), 0 anything else (head, weapons, accessories, effects).</summary>
-        private static int PartOf(Transform t, Transform root)
+        /// <summary>1 hair (Model_Hair_*), 2 body and clothes (Model_Body_*), 0 anything else (head, weapons, accessories, effects).</summary>
+        private static int PartOf(Renderer renderer)
         {
-            for (var p = t; p != null && p != root; p = p.parent)
-            {
-                string name = p.name;
-                if (name.Contains("hair", StringComparison.OrdinalIgnoreCase)) return 1;
-                if (name.Contains("body", StringComparison.OrdinalIgnoreCase)) return 2;
-            }
+            string name = renderer.sharedMaterial != null ? renderer.sharedMaterial.name : "";
+            if (name.StartsWith("Model_Hair", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (name.StartsWith("Model_Body", StringComparison.OrdinalIgnoreCase)) return 2;
             return 0;
         }
 
+        /// <summary>The material's own color multiplied by the tint, into <see cref="Block"/>.</summary>
         private static void Tint(Material material, Color tint)
         {
-            int id = material.GetInstanceID();
-            if (!Painted.TryGetValue(id, out var state))
-            {
-                LogShader(material);
-                int property = FindColorProperty(material);
-                if (property == 0) return;
-                state = (property, material.GetColor(property), Color.white);
-            }
-            if (state.Applied == tint) return;
-            var o = state.Original;
-            material.SetColor(state.Property, new Color(o.r * tint.r, o.g * tint.g, o.b * tint.b, o.a));
-            Painted[id] = (state.Property, o, tint);
+            int property = FindColorProperty(material);
+            if (property == 0) return;
+            var o = material.GetColor(property);
+            Block.SetColor(property, new Color(o.r * tint.r, o.g * tint.g, o.b * tint.b, o.a));
         }
 
         private static int FindColorProperty(Material material)
