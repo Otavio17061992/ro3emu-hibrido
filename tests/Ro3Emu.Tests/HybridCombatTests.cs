@@ -411,6 +411,59 @@ public sealed class HybridCombatTests
     }
 
     [Fact]
+    public async Task AttackingMovingMonsterChasesDestinationAndRedirectsOnMove()
+    {
+        string dir = NewTempDir("chase-moving");
+        try
+        {
+            const uint orcAid = 110_016_766;
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prt_fild08.gat",
+                StartX = 20,
+                StartY = 20,
+                OnLoadEndAck = async f =>
+                {
+                    await f.SendAttackRangeAsync(1);
+                    await f.SendWalkingUnitAsync(orcAid, RathenaUnitKind.Mob, 1002, 24, 20, 28, 22, "Orc", hp: 500, maxHp: 500);
+                },
+            };
+
+            await using var server = await TestServer.StartSyntheticAsync(
+                clock: TestServer.CreateFakeClock(),
+                dataDir: dir,
+                args: HybridArgs(fake));
+
+            await using var bot = await server.InWorldAsync("ChaseHero", account: "chaseuser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+
+            // Locking a walking mob walks straight to its destination (28,22), not its stale start cell (24,20)
+            await bot.SendGameAsync(CombatService.LockEnemy, new LockEnemyReq { EnemyId = HybridUid.FromAid(orcAid) });
+            var (chase1X, chase1Y) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.Equal((28, 22), (chase1X, chase1Y));
+            var (atk1, _) = await fake.WaitForAttackAsync(TestServer.DefaultWait);
+            Assert.Equal(orcAid, atk1);
+
+            // While chasing (rAthena confirmed 0x0087), periodic TickFollow must NOT pull rAthena back to (20,20)
+            await fake.SendPlayerMoveAsync(20, 20, 28, 22);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(400));
+            Assert.False(fake.TryReadWalk(out _), "TickFollow must not cancel an active chase on a living mob");
+
+            // When the mob moves again (0x09FD -> 32,26), RathenaPlayer redirects immediately without waiting for 0x0139
+            await fake.SendWalkingUnitAsync(orcAid, RathenaUnitKind.Mob, 1002, 28, 22, 32, 26, "Orc", hp: 500, maxHp: 500);
+            var (chase2X, chase2Y) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.Equal((32, 26), (chase2X, chase2Y));
+            var (atk2, _) = await fake.WaitForAttackAsync(TestServer.DefaultWait);
+            Assert.Equal(orcAid, atk2);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task NonHybridServerLeavesCombatAndVitalsHooksUnwired()
     {
         await using var server = await TestServer.StartSyntheticAsync(clock: TestServer.CreateFakeClock());

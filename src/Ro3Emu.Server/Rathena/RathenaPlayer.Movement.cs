@@ -197,7 +197,12 @@ public sealed partial class RathenaPlayer
         lock (_moveLock)
         {
             var (curX, curY) = EstimateCellLocked(now);
-            if (_pendingWalkAck && now - _pendingWalkSentMs >= WalkAckTimeoutMs)
+            if (_pendingWalkAck && Math.Max(Math.Abs(targetX - _pendingTargetX), Math.Abs(targetY - _pendingTargetY)) > 2)
+            {
+                _rejectedAttempts = 0;
+                _stuckSinceMs = 0;
+            }
+            else if (_pendingWalkAck && now - _pendingWalkSentMs >= WalkAckTimeoutMs)
             {
                 _rejectedAttempts++;
                 if (_stuckSinceMs == 0) _stuckSinceMs = _pendingWalkSentMs;
@@ -231,7 +236,7 @@ public sealed partial class RathenaPlayer
         if (!Alive) return false;
         long now = NowMs;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) || PickupHolds(now)) return false;
-        if (IsAttackHolding(targetX, targetY, now)) return false;
+        if (IsAttackHolding(now)) return false;
 
         bool shouldStep;
         lock (_moveLock)
@@ -255,13 +260,30 @@ public sealed partial class RathenaPlayer
         return false;
     }
 
-    private bool IsAttackHolding(int targetX, int targetY, long now)
+    /// <summary>The cell an attacked unit is heading to (destination while walking, current cell when stopped).</summary>
+    internal static (int X, int Y) TargetCell(RathenaUnit unit) => unit.IsWalking ? (unit.ToX, unit.ToY) : (unit.X, unit.Y);
+
+    /// <summary>
+    /// When the actively attacked target moves (0x09FD/0x0086/0x0088) out of attack range, redirect rAthena's walk
+    /// toward its new destination immediately instead of walking to its old cell and waiting for 0x0139.
+    /// </summary>
+    private void OnAttackTargetMoved(uint aid, int destX, int destY)
+    {
+        if (!Alive || (uint)Interlocked.Read(ref _attackTarget) != aid) return;
+        if (CellsFrom(destX, destY) <= _attackRange) return;
+        ChaseTarget(aid, destX, destY);
+    }
+
+    /// <summary>
+    /// While an attack or approach on a living target is active, periodic TickFollow must never pull the rAthena
+    /// character back to a standing RO3 player (which would send 0x035F and cancel rAthena's chase/attack).
+    /// Only a deliberate RO3 walk away in FollowRo3 clears the attack hold.
+    /// </summary>
+    private bool IsAttackHolding(long now)
     {
         uint target = (uint)Interlocked.Read(ref _attackTarget);
         if (target == 0 && now < Interlocked.Read(ref _approachUntilMs)) target = (uint)Interlocked.Read(ref _approachTarget);
-        if (target == 0 || !Units.TryGetValue(target, out var t) || t.Dead) return false;
-        int toTarget = Cells(PackCell(targetX, targetY), PackCell(t.X, t.Y));
-        return toTarget <= Math.Max(AttackChaseCells, Volatile.Read(ref _attackRadius));
+        return target != 0 && Units.TryGetValue(target, out var t) && !t.Dead;
     }
 
     private bool ShouldStepInTickLocked(int curX, int curY, int targetX, int targetY, int apart, long now)

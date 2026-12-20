@@ -137,7 +137,8 @@ public sealed partial class RathenaPlayer : IDisposable
         {
             if (Units.TryGetValue(target, out var t) && !t.Dead)
             {
-                int toTarget = Cells(cell, PackCell(t.X, t.Y));
+                var (tx, ty) = TargetCell(t);
+                int toTarget = Cells(cell, PackCell(tx, ty));
                 // the hold narrows as RO3's player closes in: an attack started from afar (at the lock) would otherwise keep
                 // the rAthena character at the mob while the RO3 one walked back up to its starting distance, hit from afar
                 int radius = Math.Min(Volatile.Read(ref _attackRadius), Math.Max(AttackChaseCells, toTarget + 1));
@@ -201,11 +202,18 @@ public sealed partial class RathenaPlayer : IDisposable
         if (continuous)
         {
             var (curX, curY) = CurrentCell();
-            int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(curX, curY), PackCell(t.X, t.Y)) : 0;
+            int start = 0;
+            int tx = 0, ty = 0;
+            bool hasTarget = Units.TryGetValue(targetAid, out var t) && !t.Dead;
+            if (hasTarget)
+            {
+                (tx, ty) = TargetCell(t!);
+                start = Cells(PackCell(curX, curY), PackCell(tx, ty));
+            }
             Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
             Interlocked.Exchange(ref _attackTarget, targetAid);
             Interlocked.Exchange(ref _approachTarget, 0);
-            if (t != null && start > _attackRange) WalkTo(t.X, t.Y); // as ChaseTarget, without waiting for rAthena's 0x0139
+            if (hasTarget && start > _attackRange) WalkTo(tx, ty); // walk to moving target's destination, not its stale start cell
         }
         var p = Pkt.Make(7, 0x0437); // CZ_REQUEST_ACT2
         Pkt.W32(p, 2, targetAid);
@@ -246,12 +254,13 @@ public sealed partial class RathenaPlayer : IDisposable
     {
         if (!Alive || Interlocked.Read(ref _attackTarget) == targetAid || !Units.TryGetValue(targetAid, out var t) || t.Dead) return false;
         var (curX, curY) = CurrentCell();
-        int start = Cells(PackCell(curX, curY), PackCell(t.X, t.Y));
+        var (tx, ty) = TargetCell(t);
+        int start = Cells(PackCell(curX, curY), PackCell(tx, ty));
         if (start <= _attackRange) return false;
         Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
         Interlocked.Exchange(ref _approachTarget, targetAid);
         Interlocked.Exchange(ref _approachUntilMs, NowMs + ApproachHoldMs);
-        WalkTo(t.X, t.Y);
+        WalkTo(tx, ty);
         return true;
     }
 
@@ -539,6 +548,7 @@ public sealed partial class RathenaPlayer : IDisposable
                 if (TryParseUnitPacket(id, d) is { } unit && unit.Aid != Character.AccountId)
                 {
                     Units[unit.Aid] = unit;
+                    if (unit.IsWalking) OnAttackTargetMoved(unit.Aid, unit.ToX, unit.ToY);
                     Enqueue(new UnitEnteredEvent(Character.Map, unit));
                 }
                 break;
@@ -779,6 +789,7 @@ public sealed partial class RathenaPlayer : IDisposable
     {
         if (aid == Character.AccountId) { OnSelfStopMove(x, y); return; }
         if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { X = x, Y = y, ToX = x, ToY = y, IsWalking = false };
+        OnAttackTargetMoved(aid, x, y);
         Enqueue(new UnitStoppedEvent(Character.Map, aid, x, y));
     }
 
@@ -786,6 +797,7 @@ public sealed partial class RathenaPlayer : IDisposable
     {
         if (aid == Character.AccountId) return;
         if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { X = m.FromX, Y = m.FromY, ToX = m.ToX, ToY = m.ToY, IsWalking = true };
+        OnAttackTargetMoved(aid, m.ToX, m.ToY);
         Enqueue(new UnitMovedEvent(Character.Map, aid, m.FromX, m.FromY, m.ToX, m.ToY, startTime));
     }
 
