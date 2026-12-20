@@ -930,4 +930,11 @@ public sealed class RathenaProtocolTests
         Assert.Equal(Ro1StatRules.MaxRo3WalkSpeed, Ro1StatRules.WalkSpeedToRo3(50));
         Assert.Equal(200, Ro1StatRules.WalkSpeedToRo3(900));
     }
+
+    [Theory]
+    [InlineData(4f, 0f, 150, 600)] // straight steps at the speed
+    [InlineData(3f, 3f, 150, 630)] // diagonal ones at speed * 14 / 10
+    [InlineData(-5f, 2f, 100, 580)] // 3 straight + 2 diagonal
+    public void AMirroredWalkTakesRathenasTime(float dx, float dz, int msPerCell, long expected) =>
+        Assert.Equal(expected, HybridWorldMirror.WalkMs(dx, dz, msPerCell));
 }

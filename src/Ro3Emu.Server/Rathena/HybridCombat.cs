@@ -230,10 +230,12 @@ public sealed partial class HybridCombat(
         // rAthena fights where its character stands: one left apart from the RO3 player (an attack hold) is pulled over,
         // so a mob must come near the player that is seen to strike again
         // (only when the player is struck: its own attack may lead the RO3 walk by a cell or two while it closes in)
-        if (dst.Self && link.PullToRo3(account, s.SceneEntry, s.Position.X, s.Position.Z, out int apart))
+        // (where the RO3 player is now: its last walk report, up to 0.9 s old, pulled the character back the way it came)
+        var (ro3X, ro3Z) = WalkEstimate.Where(s);
+        if (dst.Self && link.PullToRo3(account, s.SceneEntry, ro3X, ro3Z, out int apart))
         {
             var (curX, curY) = player.CurrentCell();
-            Timing(account, $"0x08C8 {ev.SrcId}->{ev.TargetId} me {curX},{curY} ro3 {(int)MathF.Floor(s.Position.X)},{(int)MathF.Floor(s.Position.Z)} ({apart} cells): stepped over");
+            Timing(account, $"0x08C8 {ev.SrcId}->{ev.TargetId} me {curX},{curY} ro3 {(int)MathF.Floor(ro3X)},{(int)MathF.Floor(ro3Z)} ({apart} cells): stepped over");
         }
         if (src.Self) TimeSwing(account, ev);
         long damage = Math.Max(0L, ev.Damage) + Math.Max(0L, ev.Damage2);

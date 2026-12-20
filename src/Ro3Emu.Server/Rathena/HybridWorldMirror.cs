@@ -167,17 +167,31 @@ public sealed partial class HybridWorldMirror(
         m.Dead = unit.Dead;
     }
 
+    /// <summary>
+    /// A walk from the unit's cell to (toX, toZ), timed as rAthena walks it (unit_walktoxy_timer: a straight step takes
+    /// the unit's speed, a diagonal one speed * MOVE_DIAGONAL_COST 14 / MOVE_COST 10), drawn as one straight line at the
+    /// speed that covers it in that time. Timed by its straight-line length instead, a walk mixing straight and diagonal
+    /// steps ended on the client before it did in rAthena, and the unit stood at its end cell ahead of the real one.
+    /// </summary>
     private static void StartWalk(MirroredUnit m, float toX, float toY, float toZ, long now)
     {
-        float speed = SpeedMps(m.Speed);
         float dx = toX - m.X, dz = toZ - m.Z;
         float dist = MathF.Sqrt(dx * dx + dz * dz);
         (m.ToX, m.ToY, m.ToZ) = (toX, toY, toZ);
         if (dist > 0.01f) m.Face = MonsterService.Angle(m.X, m.Z, toX, toZ);
-        m.SegmentSpeed = speed;
+        long ms = Math.Clamp(WalkMs(dx, dz, m.Speed > 0 ? m.Speed : DefaultWalkSpeed), 1, 30000);
+        m.SegmentSpeed = dist > 0.01f ? Math.Clamp(dist * 1000f / ms, 0.5f, 15f) : SpeedMps(m.Speed);
         m.MoveStartMs = now;
-        m.MoveEndMs = now + Math.Clamp((int)(dist / speed * 1000f), 1, 30000);
+        m.MoveEndMs = now + ms;
         m.Moving = true;
+    }
+
+    /// <summary>rAthena's time for a walk of (dx, dz) cells (one cell = one metre): straight steps at the speed, diagonal ones 1.4 times it.</summary>
+    internal static long WalkMs(float dx, float dz, int msPerCell)
+    {
+        int ax = (int)MathF.Round(MathF.Abs(dx)), az = (int)MathF.Round(MathF.Abs(dz));
+        int diagonal = Math.Min(ax, az), straight = Math.Max(ax, az) - diagonal;
+        return straight * (long)msPerCell + diagonal * (long)msPerCell * 14 / 10;
     }
 
     private void OnUnitMoved(GameSession session, string account, UnitMovedEvent ev, HybridTickBatch batch)

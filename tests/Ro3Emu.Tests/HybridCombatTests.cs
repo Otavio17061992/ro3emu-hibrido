@@ -421,6 +421,51 @@ public sealed class HybridCombatTests
     }
 
     [Fact]
+    public async Task TheRathenaCharacterFollowsARunningPlayerBetweenItsWalkReports()
+    {
+        string dir = NewTempDir("pos-ahead");
+        try
+        {
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prt_fild08.gat",
+                StartX = 20,
+                StartY = 20,
+                OnLoadEndAck = async f =>
+                {
+                    await f.SendFullStatusAsync(
+                        statusPoints: 0,
+                        str: 10, neededStr: 2, agi: 10, neededAgi: 2, vit: 10, neededVit: 2,
+                        @int: 10, neededInt: 2, dex: 10, neededDex: 2, luk: 10, neededLuk: 2);
+                    await f.SendParChangeAsync(RathenaEvents.SpSpeed, 150);
+                },
+            };
+            await using var server = await TestServer.StartSyntheticAsync(clock: TestServer.CreateFakeClock(), dataDir: dir, args: HybridArgs(fake));
+            await using var bot = await server.InWorldAsync("RunHero", account: "runuser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+            var session = server.Session(bot);
+            var character = server.Service<CharacterService>();
+            await server.UntilAsync(() => character.Stats(session)[AttributeId.Speed] == 667, "SP_SPEED 150 synced");
+
+            // one report of a run toward +z from the character's own cell, then none for 0.6 s (the client sends one about
+            // every 0.9 s): the character must head where the player has got to, about 4 cells on, not stay on the report
+            await bot.WalkAsync(20.5f, 0f, 20.5f);
+            await server.UntilAsync(() => session.WorldState.Walking, "the run report taken");
+            while (fake.TryReadWalk(out _)) { }
+            (int X, int Y) walk = default;
+            for (int i = 0; i < 6 && !fake.TryReadWalk(out walk); i++) await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+            if (walk == default) walk = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.Equal(20, walk.X);
+            Assert.InRange(walk.Y, 22, 26);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AttackingMovingMonsterChasesDestinationAndRedirectsOnMove()
     {
         string dir = NewTempDir("chase-moving");
