@@ -269,6 +269,16 @@ public sealed partial class RathenaPlayer
         return false;
     }
 
+    /// <summary>What the follow is doing, for the timing log: rAthena's walk, the hit stop, an unanswered walk, the attack hold.</summary>
+    internal string FollowState()
+    {
+        long now = NowMs;
+        bool holding = IsAttackHolding(now);
+        lock (_moveLock)
+            return $"rathenaWalk={(_isWalking ? $"{_walkToX},{_walkToY}" : "none")} hitStop={Math.Max(0, _hitlockUntilMs - now)}ms "
+                + $"unanswered={(_pendingWalkAck ? $"{_pendingTargetX},{_pendingTargetY}" : "none")} rejected={_rejectedAttempts} attack={holding}";
+    }
+
     /// <summary>The cell an attacked unit is heading to (destination while walking, current cell when stopped).</summary>
     internal static (int X, int Y) TargetCell(RathenaUnit unit) => unit.IsWalking ? (unit.ToX, unit.ToY) : (unit.X, unit.Y);
 

@@ -590,6 +590,51 @@ public sealed class HybridCombatTests
     }
 
     [Fact]
+    public async Task AnotherMobsHitLeavesTheCharacterAtItsTarget()
+    {
+        string dir = NewTempDir("hit-at-target");
+        try
+        {
+            const uint targetAid = 110_016_771, otherAid = 110_016_772;
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prt_fild08.gat",
+                StartX = 20,
+                StartY = 20,
+                OnLoadEndAck = async f =>
+                {
+                    await f.SendAttackRangeAsync(1);
+                    await f.SendIdleUnitAsync(targetAid, RathenaUnitKind.Mob, 1002, 21, 20, 4, "Orc", hp: 500, maxHp: 500);
+                    await f.SendIdleUnitAsync(otherAid, RathenaUnitKind.Mob, 1002, 20, 21, 4, "Orc", hp: 500, maxHp: 500);
+                },
+            };
+            await using var server = await TestServer.StartSyntheticAsync(clock: TestServer.CreateFakeClock(), dataDir: dir, args: HybridArgs(fake));
+            await using var bot = await server.InWorldAsync("HeldHero", account: "helduser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+
+            // the character strikes its target from the next cell while the RO3 player stopped three metres off (RO3's range)
+            await bot.SendGameAsync(CombatService.LockEnemy, new LockEnemyReq { EnemyId = HybridUid.FromAid(targetAid) });
+            Assert.Equal(targetAid, (await fake.WaitForAttackAsync(TestServer.DefaultWait)).Item1);
+            await bot.WalkAsync(17.5f, 0f, 20.5f, stop: true);
+            await bot.HeartbeatAsync();
+            while (fake.TryReadWalk(out _)) { }
+
+            // another mob strikes the player: the character stays at its target instead of being pulled to the RO3 player
+            using var drawn = bot.Inbox.Expect(e => e.IsGame(CombatService.SkillHit));
+            await fake.SendCombatActionAsync(otherAid, fake.AccountId, damage: 50, div: 1, actionType: 0, srcSpeed: 400, dmgSpeed: 600);
+            await drawn.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(400));
+            await bot.HeartbeatAsync();
+            Assert.False(fake.TryReadWalk(out var walk), $"pulled off its target to {walk}");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TheLevel99AuraEndsWithARathenaDeathAndComesBackOnTheRevive()
     {
         const int auraBuff = 11439501; // HybridLooks' aura row; its values below are invented

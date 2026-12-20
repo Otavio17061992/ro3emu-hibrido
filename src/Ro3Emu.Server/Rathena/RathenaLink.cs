@@ -167,9 +167,7 @@ public sealed partial class RathenaLink : IDisposable
         if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Follows || cal.SceneEntry != scene) return false;
         int cx = (int)MathF.Floor(x - cal.OffsetX), cy = (int)MathF.Floor(z - cal.OffsetZ);
         apart = player.CellsFrom(cx, cy);
-        if (apart <= ApartCells) return false;
-        player.ForceFollow(cx, cy);
-        return true;
+        return apart > ApartCells && player.ForceFollow(cx, cy);
     }
 
     public void Ro3Walked(string account, long scene, float x, float z, bool stop)

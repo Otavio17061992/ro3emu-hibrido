@@ -274,15 +274,20 @@ public sealed partial class RathenaPlayer : IDisposable
 
     /// <summary>
     /// The RO3 player stands well apart from the rAthena character: walk the character toward (x, y) in a safe stepped
-    /// hop (&lt;= 12 cells), clearing any attack hold, at most every <see cref="ForceFollowIntervalMs"/>.
+    /// hop (&lt;= 12 cells), clearing any attack hold, at most every <see cref="ForceFollowIntervalMs"/>. False when it did not walk.
     /// </summary>
-    public void ForceFollow(int x, int y)
+    public bool ForceFollow(int x, int y)
     {
         long now = NowMs;
-        if (!Alive || now - Interlocked.Read(ref _lastForceMs) < ForceFollowIntervalMs) return;
+        if (!Alive || now - Interlocked.Read(ref _lastForceMs) < ForceFollowIntervalMs) return false;
+        // the character fights a living target: it stands next to it (RO1 melee range 1) while the RO3 player stops a few
+        // metres off at RO3's own range. Pulled there by another mob's hit, it left its target, walked back to it (0x0139)
+        // and was pulled again. A walk away from the target ends the hold in FollowRo3 instead.
+        if (IsAttackHolding(now)) return false;
         Interlocked.Exchange(ref _lastForceMs, now);
         ClearAttackHold();
         SendSteppedWalk(x, y, updateLastWalk: true);
+        return true;
     }
 
     private const long ForceFollowIntervalMs = 300;

@@ -58,8 +58,29 @@ public sealed partial class HybridCombat(
         public long Hp, MaxHp, Sp, MaxSp;
         public bool HasHp, HasMaxHp, HasSp, HasMaxSp;
         public bool PendingReviveClear;
-        public long CastAtMs, LastSwingMs;
+        public long CastAtMs, LastSwingMs, LastApartMs;
         public bool FirstHitPending;
+    }
+
+    /// <summary>Cells apart from which the RO3 player and the rAthena character are logged as out of step.</summary>
+    private const int ApartLogCells = 4;
+
+    /// <summary>
+    /// Writes to the timing log, at most every 2 s, when the RO3 player (where it is now, at <paramref name="x"/>,
+    /// <paramref name="z"/>) and the rAthena character stand <see cref="ApartLogCells"/> or more cells apart: where a
+    /// position report of the player says the two drifted, and what each was doing.
+    /// </summary>
+    public void NoteApart(GameSession s, string account, float x, float z)
+    {
+        if (_timingPath == null || link.Player(account) is not { } player || link.ToRathena(s.SceneEntry, x, z) is not { } ro3) return;
+        if (ro3.Map != player.Character.Map) return;
+        var (cx, cy) = player.CurrentCell();
+        int apart = Math.Max(Math.Abs(ro3.X - cx), Math.Abs(ro3.Y - cy));
+        var st = State(account);
+        long now = loop.NowMs;
+        if (apart < ApartLogCells || now - st.LastApartMs < 2000) return;
+        st.LastApartMs = now;
+        Timing(account, $"apart {apart} cells: me {cx},{cy} ro3 {ro3.X},{ro3.Y} walking={s.WorldState.Walking} {player.FollowState()}");
     }
 
     private void Timing(string account, string text)

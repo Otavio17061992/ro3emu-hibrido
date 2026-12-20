@@ -79,6 +79,7 @@ public sealed partial class HybridSync(
         // where the RO3 player is now, not where its last walk report (one about every 0.9 s) put it: from the report the
         // rAthena character trailed a running player by up to six cells, so mobs struck it from behind the player
         var (x, z) = WalkEstimate.Where(session);
+        bridges.Combat.NoteApart(session, account, x, z);
         if (!link.TickPositionSync(account, session.SceneEntry, x, z, out var snap)) return;
         if (link.ToRo3(snap.Map, snap.X, snap.Y) is not { } at || at.Scene != session.SceneEntry) return;
         var point = scene.HybridPoint(at.Scene, at.X, at.Z, session.Face) ?? GroundedFallback(session, at.Scene, at.X, at.Z);
