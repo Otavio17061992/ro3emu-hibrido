@@ -36,14 +36,24 @@ public sealed partial class HybridLooks
     private const int AuraMs = 24 * 60 * 60 * 1000;
 
     /// <summary>Puts the aura on a character at <see cref="AuraBaseLevel"/> or above that lacks it; the RO3 buff ends on a
-    /// scene change and on death (_iSceneClear, _iDeadClear), so this runs again on scene load, level up and revive.</summary>
+    /// scene change and on death (_iSceneClear, _iDeadClear), so this runs again on scene load, level up and revive; a dead
+    /// character gets it at its revive.</summary>
     public async Task KeepAuraAsync(GameSession session, int baseLevel)
     {
-        if (session.Role is not { } role || baseLevel < AuraBaseLevel) return;
+        // never on the dead body: the death's EXP loss (a progression update) would put it back before the revive,
+        // which then finds it and sends nothing
+        if (session.Role is not { } role || baseLevel < AuraBaseLevel || session.Dead) return;
         if (session.Buffs.Any(b => b.ConfigId == _auraBuff)) return;
         await buffs.AddDisplayOnlyAsync(session, _auraBuff, AuraMs);
         LogAura(log, role.Name, baseLevel, _auraBuff);
     }
+
+    /// <summary>
+    /// A death in rAthena ends the buffs RO3 ends on death (BuffConfig _iDeadClear 1), as CombatService does on a native
+    /// death: the aura's row is one, and left in the session it kept <see cref="KeepAuraAsync"/> from sending it again on
+    /// the revive, while the client had dropped its effect with the dead body.
+    /// </summary>
+    public Task OnDiedAsync(GameSession session) => buffs.ClearOnDeathAsync(session);
 
     /// <summary>!aura: lists the candidates, or makes candidate n (1-based) or a BuffConfig row the aura and shows it on
     /// <paramref name="session"/> at once, whatever its level. A test aid, not original behavior.</summary>

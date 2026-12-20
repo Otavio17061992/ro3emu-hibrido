@@ -528,6 +528,64 @@ public sealed class HybridCombatTests
     }
 
     [Fact]
+    public async Task TheLevel99AuraEndsWithARathenaDeathAndComesBackOnTheRevive()
+    {
+        const int auraBuff = 11439501; // HybridLooks' aura row; its values below are invented
+        string dir = NewTempDir("aura-death");
+        string gameData = Path.Combine(Path.GetTempPath(), $"ro3emu-aura-data-{Guid.NewGuid():N}");
+        try
+        {
+            foreach (var file in Directory.GetFiles(SyntheticData.Dir, "*", SearchOption.AllDirectories))
+            {
+                string dest = Path.Combine(gameData, Path.GetRelativePath(SyntheticData.Dir, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(file, dest);
+            }
+            File.WriteAllText(Path.Combine(gameData, "config", "BuffConfig.json"), System.Text.Json.JsonSerializer.Serialize(
+                new Dictionary<string, object>
+                {
+                    [auraBuff.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    new { _iID = auraBuff, _iBuffID = 4242, _iDeadClear = 1, _iSceneClear = 1 }
+                }));
+
+            await using var fake = new FakeRathenaServer { StartMap = "prt_fild08.gat", StartX = 20, StartY = 20, CharBaseLevel = 99 };
+            await using var server = await TestServer.StartSyntheticAsync(
+                o => o.GameDataDir = gameData, clock: TestServer.CreateFakeClock(), dataDir: dir, args: HybridArgs(fake));
+            await using var bot = await server.InWorldAsync("AuraHero", account: "aurauser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            var session = server.Session(bot);
+            Task<bool> HasAura() => server.OnLoopAsync(() => Task.FromResult(session.Buffs.Any(b => b.ConfigId == auraBuff)));
+            async Task<bool> Settles(Func<Task<bool>> check)
+            {
+                // the rAthena packets arrive on a socket: wait in real time, not a fixed number of loop turns
+                var deadline = DateTime.UtcNow + TestServer.DefaultWait;
+                while (!await check())
+                {
+                    if (DateTime.UtcNow > deadline) return false;
+                    await server.AdvanceAsync(TimeSpan.FromMilliseconds(50));
+                }
+                return true;
+            }
+            Assert.True(await Settles(HasAura));
+
+            await fake.SendParChangeAsync(RathenaEvents.SpHp, 0);
+            Assert.True(await Settles(() => server.OnLoopAsync(() => Task.FromResult(session.Dead))));
+            Assert.True(await Settles(async () => !await HasAura())); // _iDeadClear, as a native death clears it
+
+            using var auraBack = bot.Inbox.Expect(e => e.IsGame(BuffService.BuffUpdate)
+                && BuffUpdateNotify.Parser.ParseFrom(e.Body).Buffs.Any(b => b.ConfigId == auraBuff));
+            await fake.SendResurrectionAsync(fake.AccountId, type: 1);
+            Assert.True(await Settles(HasAura));
+            await auraBack.WaitAsync(TestServer.DefaultWait);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            if (Directory.Exists(gameData)) Directory.Delete(gameData, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task NonHybridServerLeavesCombatAndVitalsHooksUnwired()
     {
         await using var server = await TestServer.StartSyntheticAsync(clock: TestServer.CreateFakeClock());
