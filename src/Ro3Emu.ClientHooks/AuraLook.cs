@@ -68,7 +68,7 @@ namespace Ro3Emu.ClientHooks
             var lossy = root.lossyScale;
             aura.localScale = new Vector3(1f / Safe(lossy.x), 1f / Safe(lossy.y), 1f / Safe(lossy.z));
             aura.rotation = Quaternion.identity;
-            Part(aura, "Ground", AuraArt.GroundMesh(1.25f), _ground, 0.03f);
+            Part(aura, "Ground", AuraArt.GroundMesh(1.25f), _ground, 0.06f);
             Part(aura, "Column", AuraArt.ColumnMesh(0.55f, 1.3f, 24), _column, 0f);
             Sparks(aura);
         }
@@ -136,8 +136,27 @@ namespace Ro3Emu.ClientHooks
             _ground = Copy(template, AuraArt.GroundTexture(128), "ground");
             _column = Copy(template, AuraArt.ColumnTexture(64, 128), "column");
             _spark = Copy(template, AuraArt.SparkTexture(32), "spark");
-            Debug.Log("[Ro3Emu.AuraLook] aura materials from " + template.name + " (" + template.shader.name + ")");
+            Debug.Log("[Ro3Emu.AuraLook] aura materials from " + template.name + " (" + template.shader.name + "): " + Properties(template));
             return true;
+        }
+
+        /// <summary>The shader's properties with the material's values, for tuning.</summary>
+        private static string Properties(Material m)
+        {
+            var text = new StringBuilder();
+            var shader = m.shader;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                string name = shader.GetPropertyName(i);
+                var type = shader.GetPropertyType(i);
+                text.Append(name).Append('=');
+                if (type == UnityEngine.Rendering.ShaderPropertyType.Color) text.Append(m.GetColor(name));
+                else if (type is UnityEngine.Rendering.ShaderPropertyType.Float or UnityEngine.Rendering.ShaderPropertyType.Range) text.Append(m.GetFloat(name));
+                else if (type == UnityEngine.Rendering.ShaderPropertyType.Texture) text.Append(m.GetTexture(name) != null ? m.GetTexture(name).name : "-");
+                else text.Append(m.GetVector(name));
+                text.Append(' ');
+            }
+            return text.Append("keywords ").Append(string.Join(",", m.shaderKeywords)).ToString();
         }
 
         private static string TextureProperty(Material m)

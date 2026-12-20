@@ -18,6 +18,7 @@ namespace Ro3Emu.ClientHooks
             var mesh = new Mesh { name = "Ro3Emu_Ro1Aura_Ground" };
             mesh.vertices = new[] { new Vector3(-half, 0, -half), new Vector3(-half, 0, half), new Vector3(half, 0, half), new Vector3(half, 0, -half) };
             mesh.uv = new[] { new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0) };
+            mesh.colors = White(4); // the game's particle shader (HappyEngine/UberFx/Particle) multiplies by the vertex color
             mesh.triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 }; // both faces
             mesh.RecalculateBounds();
             return mesh;
@@ -43,9 +44,16 @@ namespace Ro3Emu.ClientHooks
                 int b = i * 2;
                 foreach (int v in new[] { b, b + 1, b + 3, b, b + 3, b + 2, b, b + 3, b + 1, b, b + 2, b + 3 }) triangles[t++] = v;
             }
-            var mesh = new Mesh { name = "Ro3Emu_Ro1Aura_Column", vertices = vertices, uv = uv, triangles = triangles };
+            var mesh = new Mesh { name = "Ro3Emu_Ro1Aura_Column", vertices = vertices, uv = uv, colors = White(vertices.Length), triangles = triangles };
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        private static Color[] White(int count)
+        {
+            var colors = new Color[count];
+            for (int i = 0; i < count; i++) colors[i] = Color.white;
+            return colors;
         }
 
         /// <summary>A round glow with a ragged, spiky edge.</summary>
