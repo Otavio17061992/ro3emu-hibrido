@@ -464,6 +464,60 @@ public sealed class HybridCombatTests
     }
 
     [Fact]
+    public async Task ChasingAMobThatRanOffKeepsTheAttack()
+    {
+        string dir = NewTempDir("chase-fled");
+        try
+        {
+            const uint orcAid = 110_016_767;
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prt_fild08.gat",
+                StartX = 20,
+                StartY = 20,
+                OnLoadEndAck = async f =>
+                {
+                    await f.SendAttackRangeAsync(1);
+                    await f.SendIdleUnitAsync(orcAid, RathenaUnitKind.Mob, 1002, 21, 20, 4, "Orc", hp: 500, maxHp: 500);
+                },
+            };
+
+            await using var server = await TestServer.StartSyntheticAsync(
+                clock: TestServer.CreateFakeClock(),
+                dataDir: dir,
+                args: HybridArgs(fake));
+
+            await using var bot = await server.InWorldAsync("FledHero", account: "fleduser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+
+            await bot.SendGameAsync(CombatService.LockEnemy, new LockEnemyReq { EnemyId = HybridUid.FromAid(orcAid) });
+            Assert.Equal(orcAid, (await fake.WaitForAttackAsync(TestServer.DefaultWait)).Item1);
+            await bot.WalkAsync(20.5f, 0f, 20.5f, stop: true);
+
+            // the mob runs 10 cells off; rAthena chases it (0x035F to its destination) and the RO3 client walks after it
+            await fake.SendWalkingUnitAsync(orcAid, RathenaUnitKind.Mob, 1002, 21, 20, 31, 20, "Orc", hp: 500, maxHp: 500);
+            Assert.Equal((31, 20), await fake.WaitForWalkAsync(TestServer.DefaultWait));
+            await fake.WaitForAttackAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(400));
+            await bot.WalkAsync(23.5f, 0f, 20.5f, stop: false);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(200));
+            await bot.WalkAsync(25.5f, 0f, 20.5f, stop: false);
+            await bot.HeartbeatAsync();
+            Assert.False(fake.TryReadWalk(out _), "a walk that closes on the fled mob is a chase, not a walk away");
+
+            // walking back away from it still ends the attack, as in RO1
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(200));
+            await bot.WalkAsync(15.5f, 0f, 20.5f, stop: false);
+            Assert.Equal((15, 20), await fake.WaitForWalkAsync(TestServer.DefaultWait));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task NonHybridServerLeavesCombatAndVitalsHooksUnwired()
     {
         await using var server = await TestServer.StartSyntheticAsync(clock: TestServer.CreateFakeClock());

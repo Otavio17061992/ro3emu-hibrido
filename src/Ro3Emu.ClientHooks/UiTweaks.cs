@@ -48,6 +48,7 @@ namespace Ro3Emu.ClientHooks
                 PreviewZoom.Tick();
                 CameraZoom.Tick();
                 AuraLook.Tick();
+                HybridChase.Tick(); // hybrid: the 3D player keeps chasing the mob it attacks
                 PassChallenges.Tick();
                 PassButton.Tick();
                 TitleButton.Tick();

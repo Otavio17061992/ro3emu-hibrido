@@ -35,6 +35,7 @@ public sealed partial class RathenaPlayer : IDisposable
     private long _approachTarget; // AID locked in RO3 and walked to before its attack (Approach), 0 none
     private long _approachUntilMs;
     private int _attackRadius;
+    private long _followCell = PackCell(-1, -1); // the RO3 player's previous reported cell (FollowRo3)
     private long _lastChaseMs;
     private volatile int _attackRange = 1;
     private int _signalled;
@@ -127,6 +128,7 @@ public sealed partial class RathenaPlayer : IDisposable
     {
         if (!Alive) return;
         long cell = PackCell(x, y);
+        long previous = Interlocked.Exchange(ref _followCell, cell);
         long now = NowMs;
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
@@ -140,8 +142,12 @@ public sealed partial class RathenaPlayer : IDisposable
                 var (tx, ty) = TargetCell(t);
                 int toTarget = Cells(cell, PackCell(tx, ty));
                 // the hold narrows as RO3's player closes in: an attack started from afar (at the lock) would otherwise keep
-                // the rAthena character at the mob while the RO3 one walked back up to its starting distance, hit from afar
-                int radius = Math.Min(Volatile.Read(ref _attackRadius), Math.Max(AttackChaseCells, toTarget + 1));
+                // the rAthena character at the mob while the RO3 one walked back up to its starting distance, hit from afar.
+                // A step that closes on the target is a chase (the RO3 client follows a mob that ran off), never a walk
+                // away, however far the mob got: the hold widens to it. (inferred)
+                bool closing = Cells(previous, PackCell(tx, ty)) > toTarget;
+                int radius = closing ? Math.Max(AttackChaseCells, toTarget + 1)
+                    : Math.Min(Volatile.Read(ref _attackRadius), Math.Max(AttackChaseCells, toTarget + 1));
                 Volatile.Write(ref _attackRadius, radius);
                 if (ShouldSuppressWalkForAttack(stop, toTarget, radius)) return;
                 stop = true; // a deliberate walk away: send it now so rAthena ends the continuous attack
