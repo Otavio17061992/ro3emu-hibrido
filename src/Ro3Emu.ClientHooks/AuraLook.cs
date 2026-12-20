@@ -78,7 +78,7 @@ namespace Ro3Emu.ClientHooks
                 return;
             }
             SuppressOriginal(root);
-            var auraGo = new GameObject(AuraName);
+            var auraGo = new GameObject(AuraName) { layer = EffectLayer(root) };
             var aura = auraGo.transform;
             aura.SetParent(root, false);
             var lossy = root.lossyScale;
@@ -98,7 +98,7 @@ namespace Ro3Emu.ClientHooks
             if (!_logged)
             {
                 _logged = true;
-                Debug.Log("[Ro3Emu.AuraLook] built RO1 additive 3D aura on " + root.name);
+                Debug.Log("[Ro3Emu.AuraLook] built RO1 additive 3D aura on " + root.name + " layer=" + auraGo.layer + " pos=" + root.position);
             }
         }
 
@@ -112,7 +112,7 @@ namespace Ro3Emu.ClientHooks
 
         private static Transform Part(Transform aura, string name, Mesh mesh, Material material, float y)
         {
-            var go = new GameObject(name);
+            var go = new GameObject(name) { layer = aura.gameObject.layer };
             var t = go.transform;
             t.SetParent(aura, false);
             t.localPosition = new Vector3(0f, y, 0f);
@@ -124,6 +124,17 @@ namespace Ro3Emu.ClientHooks
             return t;
         }
 
+        private static int EffectLayer(Transform root)
+        {
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                if (r != null) return r.gameObject.layer;
+            return root.gameObject.layer;
+        }
+
+        /// <summary>
+        /// Hides the host effect's own renderers without stopping its <see cref="ParticleSystem"/>s: RO3's effect pool
+        /// watches particle playback and deactivates the whole effect if its emitters stop.
+        /// </summary>
         internal static void SuppressOriginal(Transform root)
         {
             var ours = root.Find(AuraName);
@@ -131,11 +142,6 @@ namespace Ro3Emu.ClientHooks
             {
                 if (r == null || (ours != null && r.transform.IsChildOf(ours))) continue;
                 if (r.enabled) r.enabled = false;
-            }
-            foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                if (ps == null || (ours != null && ps.transform.IsChildOf(ours))) continue;
-                if (ps.isPlaying) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
         }
 
@@ -196,8 +202,6 @@ namespace Ro3Emu.ClientHooks
             // Additive blending (SrcAlpha, One) makes black edges invisible and layers bloom white-cyan like RO1.
             if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.One);
-            if (m.HasProperty("_srcAlphaBlend")) m.SetFloat("_srcAlphaBlend", (float)BlendMode.Zero);
-            if (m.HasProperty("_dstAlphaBlend")) m.SetFloat("_dstAlphaBlend", (float)BlendMode.One);
             foreach (var prop in ZeroFloats)
                 if (m.HasProperty(prop)) m.SetFloat(prop, 0f);
             return m;
