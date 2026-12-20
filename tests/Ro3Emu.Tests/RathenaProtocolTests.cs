@@ -937,4 +937,45 @@ public sealed class RathenaProtocolTests
     [InlineData(-5f, 2f, 100, 580)] // 3 straight + 2 diagonal
     public void AMirroredWalkTakesRathenasTime(float dx, float dz, int msPerCell, long expected) =>
         Assert.Equal(expected, HybridWorldMirror.WalkMs(dx, dz, msPerCell));
+
+    private static readonly (uint Cid, string Name, int Slot)[] AccountChars = [(150_001, "Veteran", 0), (150_002, "Sidekick", 1)];
+
+    private static CharChoice Choice(string name, uint? linked = null, uint[]? taken = null, string[]? others = null) =>
+        new(name, linked, new HashSet<uint>(taken ?? []), new HashSet<string>(others ?? [], StringComparer.OrdinalIgnoreCase));
+
+    [Fact]
+    public void EachRoleOfAnAccountPlaysItsOwnRathenaCharacter()
+    {
+        // linked: its own character, whatever its name now
+        Assert.Equal(1, RathenaPlayer.PickChar(AccountChars, Choice("Renamed", linked: 150_002)));
+        // a character of its name that no other role plays
+        Assert.Equal(1, RathenaPlayer.PickChar(AccountChars, Choice("sidekick")));
+        // one another role plays is never shared, even of its name: a new one
+        Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Sidekick", taken: [150_002], others: ["Veteran"])));
+        // a role from before the links takes the first free character that is not named after another role
+        Assert.Equal(0, RathenaPlayer.PickChar(AccountChars, Choice("Newcomer", others: ["Sidekick"])));
+        Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Newcomer", taken: [150_001], others: ["Sidekick"])));
+        // a linked role whose character is gone gets a new one, not another role's
+        Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Lost", linked: 150_009)));
+    }
+
+    [Fact]
+    public void RoleCharacterLinksSurviveARestart()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ro3emu-charlinks-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var links = new RathenaCharLinks(dir);
+            Assert.True(links.Set(1_000_000_101, 150_001));
+            Assert.True(links.Set(1_000_000_102, 150_002));
+            var again = new RathenaCharLinks(dir);
+            Assert.Equal(150_001u, again.Of(1_000_000_101));
+            Assert.Null(again.Of(1_000_000_103));
+            Assert.Equal([150_002u], again.TakenByOthers(1_000_000_101));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }

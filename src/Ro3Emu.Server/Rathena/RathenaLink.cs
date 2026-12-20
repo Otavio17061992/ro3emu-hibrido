@@ -9,6 +9,10 @@ namespace Ro3Emu.Server.Rathena;
 public sealed record RathenaChar(uint AccountId, uint CharId, string Name, int Job, int Level, string Map, int X, int Y, int JobLevel = 1,
     int Money = 0, int HairColor = 0, int ClothesColor = 0);
 
+/// <summary>What picks an RO3 role's rAthena character (<see cref="RathenaPlayer.PickChar"/>): the role's name, the char it
+/// is linked to, the chars other roles play and the names of the account's other roles.</summary>
+public sealed record CharChoice(string Name, uint? LinkedCid, IReadOnlySet<uint> TakenByOthers, IReadOnlySet<string> OtherRoleNames);
+
 /// <summary>
 /// Hybrid mode: rAthena (RO1 pre-renewal) is the authority for accounts, characters and positions; the RO3 client only
 /// draws them. Each signed-in RO3 account keeps one rAthena player connection open (login -> char -> map server) and
@@ -22,6 +26,7 @@ public sealed partial class RathenaLink : IDisposable
     private readonly Dictionary<string, MapCalibration> _maps = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<long, string> _rathenaMapOfScene = [];
     private readonly RathenaCredentialStore? _credentialStore;
+    private readonly RathenaCharLinks? _charLinks;
 
     public bool Enabled { get; }
     public string Host { get; }
@@ -64,6 +69,7 @@ public sealed partial class RathenaLink : IDisposable
         }
         PacketTable = RoPacketTable.Load(table);
         _credentialStore = new RathenaCredentialStore(dir);
+        _charLinks = new RathenaCharLinks(dir);
         foreach (var (account, cred) in _credentialStore.Load()) _credentials[account] = cred;
         using var doc = JsonDocument.Parse(File.ReadAllBytes(calibration));
         foreach (var m in doc.RootElement.GetProperty("maps").EnumerateObject())
@@ -124,17 +130,22 @@ public sealed partial class RathenaLink : IDisposable
     public bool IsCalibratedScene(long scene) => Enabled && _rathenaMapOfScene.ContainsKey(scene);
 
     /// <summary>
-    /// Opens (or reopens) the account's rAthena player and enters the map server with the character named
-    /// <paramref name="preferredName"/>, else the first one; creates one with that name when the account has none.
+    /// Opens (or reopens) the account's rAthena player and enters the map server with the RO3 role's own character
+    /// (<see cref="RathenaPlayer.PickChar"/>: the one it is linked to, else the one of its name, else one no role plays,
+    /// else a new one of its name), and keeps the link (<see cref="RathenaCharLinks"/>). <paramref name="otherRoleNames"/>
+    /// are the account's other RO3 roles: a character of one of their names is theirs.
     /// </summary>
-    public async Task<RathenaChar?> EnterAsync(string account, string preferredName)
+    public async Task<RathenaChar?> EnterAsync(string account, long roleId, string roleName, IReadOnlyCollection<string> otherRoleNames)
     {
         if (!_credentials.TryGetValue(account, out var cred)) return null;
         Leave(account);
         try
         {
-            var player = await RathenaPlayer.ConnectAsync(this, cred.User, cred.Pass, preferredName, _log);
+            var choice = new CharChoice(roleName, _charLinks?.Of(roleId), _charLinks?.TakenByOthers(roleId) ?? [],
+                new HashSet<string>(otherRoleNames, StringComparer.OrdinalIgnoreCase));
+            var player = await RathenaPlayer.ConnectAsync(this, cred.User, cred.Pass, choice, _log);
             if (player == null) return null;
+            if (_charLinks?.Set(roleId, player.Character.CharId) == false) LogLinkNotSaved(_log, roleId, player.Character.Name);
             player.EventsWaiting = () => EventsWaiting?.Invoke(account);
             _players[account] = player;
             return player.Character;
@@ -251,6 +262,9 @@ public sealed partial class RathenaLink : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena login of {Account} could not be saved: it lasts until the server stops")]
     private static partial void LogCredentialsNotSaved(ILogger log, string account);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena character {Name} of role {Role} could not be saved as its own: the link lasts until the server stops")]
+    private static partial void LogLinkNotSaved(ILogger log, long role, string name);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "rAthena enter for {Account} failed: {Error}")]
     private static partial void LogEnterFailed(ILogger log, string account, string error);

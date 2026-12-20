@@ -317,12 +317,37 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private sealed record CharTicket(CharEntry Chosen, uint Cid, string Map, int MapPort);
 
-    internal static async Task<RathenaPlayer?> ConnectAsync(RathenaLink link, string user, string pass, string preferredName, ILogger log)
+    /// <summary>Highest char slot rAthena offers (MAX_CHARS 15 in the char select of PACKETVER 20200401). (inferred)</summary>
+    private const int MaxCharSlots = 15;
+
+    /// <summary>
+    /// Which of the account's rAthena characters an RO3 role plays (index into <paramref name="chars"/>), or -1 for a new
+    /// one: the character it is linked to; else the one of its name no other role plays; else, for a role from before the
+    /// links, the first one (by slot) no other role plays and not named after another role of the account (every role of
+    /// an account used to play the first character: the first to come keeps it); else none.
+    /// </summary>
+    internal static int PickChar(IReadOnlyList<(uint Cid, string Name, int Slot)> chars, CharChoice choice)
+    {
+        int Find(Func<(uint Cid, string Name, int Slot), bool> match)
+        {
+            int best = -1;
+            for (int i = 0; i < chars.Count; i++)
+                if (match(chars[i]) && (best < 0 || chars[i].Slot < chars[best].Slot)) best = i;
+            return best;
+        }
+        if (choice.LinkedCid is uint linked && Find(c => c.Cid == linked) is >= 0 and var own) return own;
+        bool Free((uint Cid, string Name, int Slot) c) => !choice.TakenByOthers.Contains(c.Cid);
+        int named = Find(c => Free(c) && string.Equals(c.Name, choice.Name, StringComparison.OrdinalIgnoreCase));
+        if (named >= 0) return named;
+        return choice.LinkedCid == null ? Find(c => Free(c) && !choice.OtherRoleNames.Contains(c.Name)) : -1;
+    }
+
+    internal static async Task<RathenaPlayer?> ConnectAsync(RathenaLink link, string user, string pass, CharChoice preferred, ILogger log)
     {
         var table = link.PacketTable;
         if (await LoginServerAsync(link.Host, link.LoginPort, table, user, pass, log) is not { } ticket) return null;
         // a home server answers its LAN address for the char server; the bridge runs next to it
-        if (await CharServerAsync(link.Host, table, ticket, link.Pin, user, preferredName, log) is not { } chosen) return null;
+        if (await CharServerAsync(link.Host, table, ticket, link.Pin, user, preferred, log) is not { } chosen) return null;
         return await MapServerAsync(link.Host, table, ticket, chosen, log, link.Clock);
     }
 
@@ -341,7 +366,7 @@ public sealed partial class RathenaPlayer : IDisposable
     }
 
     private static async Task<CharTicket?> CharServerAsync(string host, RoPacketTable table, LoginTicket ticket, string pin, string user,
-        string preferredName, ILogger log)
+        CharChoice preferred, ILogger log)
     {
         using var chr = await RoConnection.ConnectAsync(host, ticket.CharPort, table);
         var p = Pkt.Make(17, 0x0065); // CH_ENTER
@@ -349,12 +374,15 @@ public sealed partial class RathenaPlayer : IDisposable
         await chr.SendAsync(p);
         await chr.ReadRawAsync(4);
         var chars = await ReadCharListAsync(chr, ticket, pin);
-        var chosen = chars.FirstOrDefault(c => string.Equals(c.Name, preferredName, StringComparison.OrdinalIgnoreCase));
-        if (chosen.Name == null && chars.Count > 0) chosen = chars.OrderBy(c => c.Slot).First();
-        if (chosen.Name == null)
+        int pick = PickChar([.. chars.Select(c => (c.Cid, c.Name, c.Slot))], preferred);
+        CharEntry chosen;
+        if (pick >= 0) chosen = chars[pick];
+        else
         {
-            string name = preferredName.Length is >= 4 and <= 23 ? preferredName : user;
-            if (await CreateCharAsync(chr, ticket, name, log) is not { } made) return null;
+            // a role's own new character, in the first free slot (a role of another account may hold its name: refused)
+            string name = preferred.Name.Length is >= 4 and <= 23 ? preferred.Name : user;
+            int slot = Enumerable.Range(0, MaxCharSlots).FirstOrDefault(s => chars.All(c => c.Slot != s), -1);
+            if (slot < 0 || await CreateCharAsync(chr, ticket, name, slot, log) is not { } made) return null;
             chosen = made;
             LogCharCreated(log, name, user);
         }
@@ -404,11 +432,11 @@ public sealed partial class RathenaPlayer : IDisposable
         return chars;
     }
 
-    /// <summary>CH_MAKE_CHAR 0x0A39 in slot 0; HC_ACCEPT_MAKECHAR (0x006D / 0x0B6F) carries the new char id.</summary>
-    private static async Task<CharEntry?> CreateCharAsync(RoConnection chr, LoginTicket ticket, string name, ILogger log)
+    /// <summary>CH_MAKE_CHAR 0x0A39 in <paramref name="slot"/>; HC_ACCEPT_MAKECHAR (0x006D / 0x0B6F) carries the new char id.</summary>
+    private static async Task<CharEntry?> CreateCharAsync(RoConnection chr, LoginTicket ticket, string name, int slot, ILogger log)
     {
         var mk = Pkt.Make(36, 0x0A39);
-        Pkt.Str(mk, 2, name, 23); mk[26] = 0; Pkt.W16(mk, 27, 0); Pkt.W16(mk, 29, 1); Pkt.W32(mk, 31, 0); mk[35] = ticket.Sex;
+        Pkt.Str(mk, 2, name, 23); mk[26] = (byte)slot; Pkt.W16(mk, 27, 0); Pkt.W16(mk, 29, 1); Pkt.W32(mk, 31, 0); mk[35] = ticket.Sex;
         await chr.SendAsync(mk);
         var made = await chr.ReadPacketAsync(5000);
         if (made?.Id is not (0x006D or 0x0B6F))
@@ -416,7 +444,7 @@ public sealed partial class RathenaPlayer : IDisposable
             LogCharRefused(log, name, made?.Id ?? 0);
             return null;
         }
-        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, 0, 0, 1, 1, 0);
+        return new CharEntry(Pkt.U32(made.Value.Data, 2), name, slot, 0, 1, 1, 0);
     }
 
     /// <summary>CH_SELECT_CHAR 0x0066, then HC_NOTIFY_ZONESVR 0x0AC5: char id, map name, map server port.</summary>

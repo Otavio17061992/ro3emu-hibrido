@@ -286,7 +286,8 @@ public sealed partial class RoleSessionService(
         // Hybrid: the rAthena character decides the map and the cell; the RO3 role only draws it.
         long sceneEntry = role.SceneEntry;
         Maps.MapPoint? placed = null;
-        if (rathena.Knows(session.Account!) && await rathena.EnterAsync(session.Account!, role.Name) is { } ro1)
+        if (rathena.Knows(session.Account!) && await rathena.EnterAsync(session.Account!, role.Id, role.Name,
+                [.. (await roles.ForAccountAsync(session.Account!)).Where(r => r.Id != role.Id).Select(r => r.Name)]) is { } ro1)
         {
             if (rathena.ToRo3(ro1.Map, ro1.X, ro1.Y) is { } at && scene.HybridPoint(at.Scene, at.X, at.Z, role.Face) is { } point)
             {
