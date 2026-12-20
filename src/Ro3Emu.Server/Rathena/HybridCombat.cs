@@ -223,6 +223,10 @@ public sealed partial class HybridCombat(
         if (!RathenaEvents.IsCombatAction(ev.ActionType) || s.Role is not { } role || s.SceneLoading || !s.ReceivesMessages) return;
         if (Side(s, role.Id, account, player, ev.SrcId) is not { } src || Side(s, role.Id, account, player, ev.TargetId) is not { } dst) return;
         if (src.Self && dst.Self) return;
+        // a skill's hit (ZC_NOTIFY_SKILL 0x01DE) with damage -1 shows no number (clif_skill_damage); drawn as a swing until
+        // RO1 skills have their RO3 look (Phase 6)
+        if (ev.SkillId != 0 && ev.Damage < 0) return;
+        if (ev.SkillId != 0) Timing(account, $"0x01DE skill {ev.SkillId} {ev.SrcId}->{ev.TargetId} dmg={ev.Damage} x{ev.Div} type={ev.ActionType}");
         // rAthena fights where its character stands: one left apart from the RO3 player (an attack hold) is pulled over,
         // so a mob must come near the player that is seen to strike again
         // (only when the player is struck: its own attack may lead the RO3 walk by a cell or two while it closes in)

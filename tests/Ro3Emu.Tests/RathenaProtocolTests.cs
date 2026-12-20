@@ -101,7 +101,26 @@ public sealed class RathenaProtocolTests
         Assert.Equal(0, RoPacketTable.Empty.Length(0x0E01));
     }
 
+    [Fact]
+    public void TryParseSkillDamagePacketReadsASkillHitAsAnAction()
+    {
+        var hit = RathenaPlayer.TryParseSkillDamagePacket(FakeRathenaServer.BuildSkillDamage(653, 110001001, 2_000_001, damage: 1234,
+            level: 5, count: 3, action: 8, attackMt: 300, attackedMt: 250));
+        Assert.NotNull(hit);
+        Assert.Equal((ushort)653, hit.SkillId);
+        Assert.Equal(110001001u, hit.SrcId);
+        Assert.Equal(2_000_001u, hit.TargetId);
+        Assert.Equal(300, hit.SrcSpeed);
+        Assert.Equal(250, hit.DmgSpeed);
+        Assert.Equal(1234, hit.Damage);
+        Assert.Equal((short)3, hit.Div);
+        Assert.Equal((byte)8, hit.ActionType);
+        Assert.Null(RathenaPlayer.TryParseSkillDamagePacket(new byte[32]));
+        Assert.Null(RathenaPlayer.TryParseSkillDamagePacket(FakeRathenaServer.BuildCombatAction(1, 2, 3)));
+    }
+
     [Theory]
+    [InlineData(0x01DE, 33)]
     [InlineData(0x0A41, 18)] // ZC_SKILL_SCALE: a mob's ground skill cast broke the link before
     [InlineData(0x0AE4, 89)]
     [InlineData(0x0AE5, -1)]

@@ -140,7 +140,11 @@ public static class RathenaEvents
 /// the left hand of a dual-wielding assassin; div is the number of hits.
 /// </summary>
 public sealed record ActionPerformedEvent(uint SrcId, uint TargetId, uint ServerTick, int SrcSpeed, int DmgSpeed, int Damage,
-    bool IsSpDamage, short Div, byte ActionType, int Damage2) : RathenaEvent;
+    bool IsSpDamage, short Div, byte ActionType, int Damage2) : RathenaEvent
+{
+    /// <summary>The RO1 skill of a ZC_NOTIFY_SKILL 0x01DE hit read as an action; 0 for a ZC_NOTIFY_ACT swing.</summary>
+    public ushort SkillId { get; init; }
+}
 
 /// <summary>ZC_HP_INFO 0x0977, 14 bytes (clif.cpp clif_monster_hp_bar): id, hp, maxHp of a mob the player hit or targets.</summary>
 public sealed record MonsterHpUpdatedEvent(uint Aid, int Hp, int MaxHp) : RathenaEvent;

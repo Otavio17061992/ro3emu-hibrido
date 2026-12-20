@@ -581,6 +581,10 @@ public sealed partial class RathenaPlayer : IDisposable
                 OnSelfHit(act);
                 Enqueue(act);
                 break;
+            case 0x01DE when TryParseSkillDamagePacket(d) is { } skillHit: // ZC_NOTIFY_SKILL
+                OnSelfHit(skillHit);
+                Enqueue(skillHit);
+                break;
             case 0x0977 when TryParseMonsterHpPacket(d) is { } hp: // ZC_HP_INFO
                 if (Units.TryGetValue(hp.Aid, out var u)) Units[hp.Aid] = u with { Hp = hp.Hp, MaxHp = hp.MaxHp };
                 Enqueue(hp);
@@ -699,6 +703,20 @@ public sealed partial class RathenaPlayer : IDisposable
         if (d.Length < 34 || Pkt.U16(d, 0) != 0x08C8) return null;
         return new ActionPerformedEvent(Pkt.U32(d, 2), Pkt.U32(d, 6), Pkt.U32(d, 10), Pkt.I32(d, 14), Pkt.I32(d, 18), Pkt.I32(d, 22),
             d[26] != 0, Pkt.I16(d, 27), d[29], Pkt.I32(d, 30));
+    }
+
+    /// <summary>
+    /// ZC_NOTIFY_SKILL 0x01DE, 33 bytes (packets_struct.hpp PACKET_ZC_NOTIFY_SKILL, clif_skill_damage): SKID 2, AID 4,
+    /// targetID 8, startTime 12, attackMT 16, attackedMT 20, damage 24, level 28, count 30, action 32. A skill's damage
+    /// (a mob's Earthquake or Dark Strike), read as the hit of a <see cref="ActionPerformedEvent"/> so it is drawn like a
+    /// swing; count is its number of hits. Null when short or another packet.
+    /// </summary>
+    internal static ActionPerformedEvent? TryParseSkillDamagePacket(byte[] d)
+    {
+        if (d.Length < 33 || Pkt.U16(d, 0) != 0x01DE) return null;
+        return new ActionPerformedEvent(Pkt.U32(d, 4), Pkt.U32(d, 8), Pkt.U32(d, 12), Pkt.I32(d, 16), Pkt.I32(d, 20), Pkt.I32(d, 24),
+            false, Pkt.I16(d, 30), d[32], 0)
+        { SkillId = Pkt.U16(d, 2) };
     }
 
     /// <summary>ZC_HP_INFO 0x0977: id 2, hp 6, maxHp 10; null when short or another packet.</summary>

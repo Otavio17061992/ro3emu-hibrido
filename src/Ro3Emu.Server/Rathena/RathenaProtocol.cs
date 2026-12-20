@@ -128,6 +128,7 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
     /// </summary>
     private static int ManualEnumHeaders(ushort id) => id switch
     {
+        0x01DE => 33, // ZC_NOTIFY_SKILL (DEFINE_PACKET_HEADER; pinned: its hits are drawn, RathenaPlayer.TryParseSkillDamagePacket)
         0x0A41 => 18, // skillscale, PACKET_ZC_SKILL_SCALE: AID, skill_id, skill_lv, x, y, casttime
         0x0AE4 => 89, // partymemberinfo, PACKET_ZC_ADD_MEMBER_TO_GROUP (GID, class_ and baseLevel since 20171207)
         0x0AE5 => -1, // partyinfo, PACKET_ZC_GROUP_LIST: len, partyName, members[]

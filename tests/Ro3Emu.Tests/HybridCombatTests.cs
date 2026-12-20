@@ -190,6 +190,16 @@ public sealed class HybridCombatTests
             Assert.Equal(65, hd.Dsts[0].Damage);
             Assert.Equal(2, hd.Split);
 
+            // A mob's skill on the player (ZC_NOTIFY_SKILL 0x01DE, Earthquake 653, 3 hits) is drawn as its hit with the number;
+            // damage -1 (no display) draws nothing
+            using var hitSkill = bot.Inbox.Expect(e => e.IsGame(CombatService.SkillHit)
+                && SkillHitInfo.Parser.ParseFrom(e.Body).Dsts[0].Damage == 777);
+            await fake.SendRawAsync(FakeRathenaServer.BuildSkillDamage(653, poringAid, fake.AccountId, damage: -1));
+            await fake.SendRawAsync(FakeRathenaServer.BuildSkillDamage(653, poringAid, fake.AccountId, damage: 777, count: 3, action: 8));
+            var hs = SkillHitInfo.Parser.ParseFrom((await hitSkill.WaitAsync(TestServer.DefaultWait)).Body);
+            Assert.Equal(3, hs.Split);
+            Assert.Equal(DamageHitResult.Normal, hs.Dsts[0].HitResult);
+
             // 0x0977 Mob HP bar -> 31048 carrying BOTH Idx=101 (MaxHp=50) and Idx=2000 (Hp=35)
             using var hpBarExpected = bot.Inbox.Expect(e => e.IsGame(CombatService.AoiAttrChange)
                 && AOIAttrChange.Parser.ParseFrom(e.Body).EntityUuid == (ulong)poringUid);

@@ -604,6 +604,24 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         return p;
     }
 
+    /// <summary>ZC_NOTIFY_SKILL 0x01DE, 33 bytes: SKID, AID, targetID, startTime, attackMT, attackedMT, damage, level, count, action.</summary>
+    public static byte[] BuildSkillDamage(ushort skillId, uint srcId, uint targetId, int damage, short level = 1, short count = 1,
+        byte action = 6, int attackMt = 500, int attackedMt = 400)
+    {
+        byte[] p = Pkt.Make(33, 0x01DE);
+        BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(2), skillId);
+        Pkt.W32(p, 4, srcId);
+        Pkt.W32(p, 8, targetId);
+        Pkt.W32(p, 12, 1000);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(16), attackMt);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(20), attackedMt);
+        BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(24), damage);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(28), level);
+        BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(30), count);
+        p[32] = action;
+        return p;
+    }
+
     public static byte[] BuildMonsterHp(uint aid, int hp, int maxHp)
     {
         byte[] p = Pkt.Make(14, 0x0977);
