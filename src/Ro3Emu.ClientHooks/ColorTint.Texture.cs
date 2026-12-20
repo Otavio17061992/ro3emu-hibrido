@@ -40,12 +40,13 @@ namespace Ro3Emu.ClientHooks
             if (Dyed.TryGetValue(key, out var made) && made != null) return made;
             made = ReadBack(source);
             var pixels = made.GetPixels32();
+            float average = AverageLuminance(pixels);
             int skin = 0;
             for (int i = 0; i < pixels.Length; i++)
             {
                 var p = pixels[i];
                 if (IsSkin(p)) { skin++; continue; }
-                pixels[i] = Colorize(p, dye);
+                pixels[i] = Colorize(p, dye, average);
             }
             made.SetPixels32(pixels);
             made.Apply(true);
@@ -83,13 +84,33 @@ namespace Ro3Emu.ClientHooks
 
         /// <summary>
         /// One dye on the whole outfit, as an RO1 palette: the pixel's luminance keeps its light and shade, the dye gives the
-        /// color (a mid-gray pixel becomes the dye), and a tenth of the original stays for its detail. Multiplying instead
-        /// left each part in its own tone (brown cloth, gray metal) and differed between the world and preview textures.
+        /// color, and a tenth of the original stays for its detail. Luminance is taken relative to the texture's own average
+        /// (<paramref name="average"/>), so an outfit's darker world texture (LOD0) and lighter preview texture (LODX) both
+        /// put the dye on their average pixel. Multiplying instead left each part in its own tone (brown cloth, gray metal).
         /// </summary>
-        internal static Color32 Colorize(Color32 p, Color dye)
+        internal static Color32 Colorize(Color32 p, Color dye, float average)
         {
-            float lum = (0.299f * p.r + 0.587f * p.g + 0.114f * p.b) / 255f * 2f;
+            float lum = Math.Min(MaxRelativeLuminance, Luminance(p) / Math.Max(0.05f, average));
             return new Color32(Mix(p.r, dye.r * lum), Mix(p.g, dye.g * lum), Mix(p.b, dye.b * lum), p.a);
+        }
+
+        private const float MaxRelativeLuminance = 2.5f;
+
+        private static float Luminance(Color32 p) => (0.299f * p.r + 0.587f * p.g + 0.114f * p.b) / 255f;
+
+        /// <summary>The mean luminance of the cloth pixels: neither skin nor the near-black padding between the UV islands.</summary>
+        private static float AverageLuminance(Color32[] pixels)
+        {
+            double sum = 0;
+            int count = 0;
+            foreach (var p in pixels)
+            {
+                float lum = Luminance(p);
+                if (lum < 0.03f || IsSkin(p)) continue;
+                sum += lum;
+                count++;
+            }
+            return count == 0 ? 0.5f : (float)(sum / count);
         }
 
         private const float KeptDetail = 0.1f;
