@@ -19,7 +19,8 @@ namespace Ro3Emu.ClientHooks
     /// A unit is found through Lua (LC_UnitManager:GetInstance():GetUnit(uuid), its "transform"); a renderer belongs to
     /// the hair when its material is a Model_Hair_* and to the clothes when it is a Model_Body_* (the part prefabs hang
     /// under the body's transform, so a transform name took the head and the weapon for clothes). The tint goes into the
-    /// renderer's MaterialPropertyBlock, never into a copy of its material: the game animates the materials it holds
+    /// game's own per-model material copy (PaintInPlace) or else the renderer's MaterialPropertyBlock, never into a new copy of
+    /// a material: the game animates the materials it holds
     /// (the equipment preview fades in from a dark silhouette), and a copy stayed black. Re-checked twice a second, so a
     /// reloaded model (a new outfit, a mount) is tinted again. Colors and the skin test are inferred; the shaders' color
     /// properties are logged once per shader for checking.
@@ -75,6 +76,7 @@ namespace Ro3Emu.ClientHooks
             while (Inbound.TryDequeue(out _)) { }
             Wanted.Clear();
             Touched.Clear();
+            Originals.Clear();
             Cleared.Clear();
             _previewTinted = false;
         }
@@ -137,6 +139,7 @@ namespace Ro3Emu.ClientHooks
                 // the blob shadow under the model (RO/Model/ModelShadowShaderSrp) is no part of it
                 if (material == null || material.shader == null || material.shader.name.Contains("Shadow", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (material.name.Contains("(Instance)", StringComparison.Ordinal)) { PaintInPlace(material, part, dye); continue; }
                 var key = (renderer.GetInstanceID(), i);
                 if (dye == Color.white && !Touched.Contains(key)) continue;
                 bool whole = materials.Length == 1; // one material: the renderer's own block, merged with the game's
@@ -147,6 +150,36 @@ namespace Ro3Emu.ClientHooks
                 if (whole) renderer.SetPropertyBlock(Block); else renderer.SetPropertyBlock(Block, i);
                 if (dye == Color.white) Touched.Remove(key); else Touched.Add(key);
             }
+        }
+
+        /// <summary>Material instance id → its color and texture before any tint (properties 0 when it has none).</summary>
+        private static readonly Dictionary<int, (int ColorProperty, Color Color, int TextureProperty, Texture Texture)> Originals =
+            new Dictionary<int, (int, Color, int, Texture)>();
+
+        /// <summary>
+        /// A material the game already copied for this one model ("(Instance)": the world unit's, the preview's) is tinted in
+        /// place. It is the very material the game animates (the preview's fade-in, the selection outline), so nothing is lost,
+        /// and the world unit's property block, which the game rewrites for its outline, is left alone. Its own values are
+        /// kept to put back when the dye is gone.
+        /// </summary>
+        private static void PaintInPlace(Material material, int part, Color dye)
+        {
+            int id = material.GetInstanceID();
+            if (!Originals.TryGetValue(id, out var o))
+            {
+                if (dye == Color.white) return;
+                LogShader(material);
+                int colorProperty = FindColorProperty(material);
+                int textureProperty = part == 2 ? FindTextureProperty(material) : 0;
+                o = (colorProperty, colorProperty != 0 ? material.GetColor(colorProperty) : Color.white, textureProperty,
+                    textureProperty != 0 ? material.GetTexture(textureProperty) : null);
+                Originals[id] = o;
+            }
+            if (o.TextureProperty != 0 && o.Texture != null)
+                material.SetTexture(o.TextureProperty, dye == Color.white ? o.Texture : DyedCopy(o.Texture, dye));
+            else if (o.ColorProperty != 0)
+                material.SetColor(o.ColorProperty, new Color(o.Color.r * dye.r, o.Color.g * dye.g, o.Color.b * dye.b, o.Color.a));
+            if (dye == Color.white) Originals.Remove(id);
         }
 
         /// <summary>1 hair (Model_Hair_*), 2 body and clothes (Model_Body_*), 0 anything else (head, weapons, accessories, effects).</summary>
