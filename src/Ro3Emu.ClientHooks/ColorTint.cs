@@ -256,6 +256,13 @@ namespace Ro3Emu.ClientHooks
             return unit?.Obf_RuA<Transform>("transform");
         }
 
+        /// <summary>The local player's unit transform, or null (AuraLook's diagnostics).</summary>
+        internal static Transform LocalPlayerTransform()
+        {
+            var manager = UnitManager();
+            return manager == null ? null : UnitTransform(manager, LocalPlayerId(manager));
+        }
+
         private static long LocalPlayerId(Obf_R.Obf_ff manager)
         {
             var res = manager.Obf_RuA<Obf_R.Obf_Ef>("GetLocalPlayerID")?.Obf_HuA(manager);

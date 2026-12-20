@@ -24,6 +24,8 @@ namespace Ro3Emu.ClientHooks
         private static Material _ground, _column, _spark;
         private static float _next;
         private static bool _logged;
+        private static int _dumps;
+        private static float _nextDump = 20f;
 
         /// <summary>From UiTweaks.Tick.</summary>
         public static void Tick()
@@ -40,6 +42,7 @@ namespace Ro3Emu.ClientHooks
                     var root = EffectRoot(ps.transform);
                     if (root != null && root.Find(AuraName) == null) Build(root);
                 }
+                if (!_logged && _dumps < 4 && Time.unscaledTime >= _nextDump) DumpAroundPlayer();
             }
             catch (Exception e)
             {
@@ -51,7 +54,7 @@ namespace Ro3Emu.ClientHooks
         private static Transform EffectRoot(Transform t)
         {
             for (; t != null; t = t.parent)
-                if (t.name.StartsWith(Effect, StringComparison.Ordinal)) return t;
+                if (t.name.Contains(Effect, StringComparison.OrdinalIgnoreCase)) return t;
             return null;
         }
 
@@ -152,6 +155,25 @@ namespace Ro3Emu.ClientHooks
             foreach (var p in ColorProperties)
                 if (m.HasProperty(p)) m.SetColor(p, Color.white);
             return m;
+        }
+
+        /// <summary>While no aura effect was found: the renderers within 2.5 m of the local player, for finding the effect's name.</summary>
+        private static void DumpAroundPlayer()
+        {
+            _nextDump = Time.unscaledTime + 15f;
+            var me = ColorTint.LocalPlayerTransform();
+            if (me == null) return;
+            _dumps++;
+            var text = new StringBuilder("[Ro3Emu.AuraLook] no " + Effect + " yet; near the player:");
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+            {
+                if (r == null || (r.transform.position - me.position).sqrMagnitude > 2.5f * 2.5f) continue;
+                var t = r.transform;
+                string path = t.name;
+                for (int i = 0; i < 3 && t.parent != null; i++) { t = t.parent; path = t.name + "/" + path; }
+                text.Append(" | ").Append(path).Append(" [").Append(r.sharedMaterial != null ? r.sharedMaterial.name : "-").Append(']');
+            }
+            Debug.Log(text.ToString());
         }
 
         private static void Log(Transform root)
