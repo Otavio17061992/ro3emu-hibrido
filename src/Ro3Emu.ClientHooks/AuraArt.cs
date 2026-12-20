@@ -25,7 +25,7 @@ namespace Ro3Emu.ClientHooks
                 },
                 uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) },
                 colors = White(4),
-                triangles = new[] { 0, 1, 2, 0, 2, 3 },
+                triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 },
             };
             mesh.RecalculateBounds();
             return mesh;
@@ -47,7 +47,7 @@ namespace Ro3Emu.ClientHooks
                 },
                 uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) },
                 colors = White(4),
-                triangles = new[] { 0, 1, 2, 0, 2, 3 },
+                triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 },
             };
             mesh.RecalculateBounds();
             return mesh;
@@ -71,7 +71,7 @@ namespace Ro3Emu.ClientHooks
                 uv[i * 2] = new Vector2(u, 0f);
                 uv[i * 2 + 1] = new Vector2(u, 1f);
             }
-            var triangles = new int[segments * 6];
+            var triangles = new int[segments * 12];
             for (int i = 0, t = 0; i < segments; i++)
             {
                 int b = i * 2;
@@ -81,6 +81,12 @@ namespace Ro3Emu.ClientHooks
                 triangles[t++] = b;
                 triangles[t++] = b + 3;
                 triangles[t++] = b + 2;
+                triangles[t++] = b;
+                triangles[t++] = b + 3;
+                triangles[t++] = b + 1;
+                triangles[t++] = b;
+                triangles[t++] = b + 2;
+                triangles[t++] = b + 3;
             }
             var mesh = new Mesh
             {

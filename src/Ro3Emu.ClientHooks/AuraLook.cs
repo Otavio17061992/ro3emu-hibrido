@@ -34,6 +34,7 @@ namespace Ro3Emu.ClientHooks
         private static Material _raysOuterMat, _raysInnerMat, _coreMat, _crownOuterMat, _crownInnerMat, _sparkMat;
         private static float _next;
         private static bool _logged;
+        private static int _diagCount;
 
         /// <summary>From UiTweaks.Tick.</summary>
         public static void Tick()
@@ -51,6 +52,15 @@ namespace Ro3Emu.ClientHooks
                     if (root.Find(AuraName) != null)
                     {
                         SuppressOriginal(root);
+                        if (_diagCount < 3)
+                        {
+                            _diagCount++;
+                            var core = root.Find(AuraName + "/Core")?.GetComponent<Renderer>();
+                            Debug.Log("[Ro3Emu.AuraLook] diag active=" + root.gameObject.activeInHierarchy
+                                + " coreEnabled=" + (core != null && core.enabled)
+                                + " coreVisible=" + (core != null && core.isVisible)
+                                + " pos=" + root.position + " scale=" + root.lossyScale);
+                        }
                         continue;
                     }
                     if (SeenRoots.Add(root.GetInstanceID())) Build(root);
@@ -98,7 +108,9 @@ namespace Ro3Emu.ClientHooks
             if (!_logged)
             {
                 _logged = true;
-                Debug.Log("[Ro3Emu.AuraLook] built RO1 additive 3D aura on " + root.name + " layer=" + auraGo.layer + " pos=" + root.position);
+                Debug.Log("[Ro3Emu.AuraLook] built RO1 additive 3D aura on " + root.name
+                    + " layer=" + auraGo.layer + " pos=" + root.position
+                    + " tpl=" + _templateName + " kw=" + _templateKw);
             }
         }
 
@@ -172,6 +184,8 @@ namespace Ro3Emu.ClientHooks
             return true;
         }
 
+        private static string _templateName = "-", _templateKw = "-";
+
         private static Material FindTemplate(Transform root)
         {
             Material fallback = null;
@@ -179,8 +193,18 @@ namespace Ro3Emu.ClientHooks
             {
                 var m = r != null ? r.sharedMaterial : null;
                 if (m == null || !m.HasProperty("_MainTex")) continue;
-                if (r.name.Contains("lizi", StringComparison.OrdinalIgnoreCase)) return m;
+                if (r.name.Contains("glow", StringComparison.OrdinalIgnoreCase))
+                {
+                    _templateName = m.name;
+                    _templateKw = string.Join(",", m.shaderKeywords);
+                    return m;
+                }
                 if (fallback == null) fallback = m;
+            }
+            if (fallback != null)
+            {
+                _templateName = fallback.name;
+                _templateKw = string.Join(",", fallback.shaderKeywords);
             }
             return fallback;
         }
@@ -192,6 +216,7 @@ namespace Ro3Emu.ClientHooks
                 name = "Ro3Emu_Ro1Aura_" + tag,
                 renderQueue = queue,
                 hideFlags = HideFlags.DontSave,
+                shaderKeywords = new[] { "_RECEIVE_SHADOWS_OFF" },
             };
             m.SetTexture("_MainTex", tex);
             m.SetTextureOffset("_MainTex", Vector2.zero);
@@ -202,6 +227,7 @@ namespace Ro3Emu.ClientHooks
             // Additive blending (SrcAlpha, One) makes black edges invisible and layers bloom white-cyan like RO1.
             if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.One);
+            if (m.HasProperty("_LocalToggle_FX_Height")) m.SetFloat("_LocalToggle_FX_Height", 0f);
             foreach (var prop in ZeroFloats)
                 if (m.HasProperty(prop)) m.SetFloat(prop, 0f);
             return m;
