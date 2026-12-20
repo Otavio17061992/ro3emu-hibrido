@@ -21,8 +21,13 @@ public sealed partial class RathenaPlayer
     /// <summary>Time to wait for 0x0087 after sending 0x035F before treating the destination as rejected/blocked.</summary>
     internal const long WalkAckTimeoutMs = 300;
 
-    /// <summary>Cadence of proactive tick catch-up checks from HybridSync.Tick.</summary>
-    internal const long TickFollowIntervalMs = 250;
+    /// <summary>Cadence of proactive tick catch-up checks from HybridSync.Tick: the client turns a walk at most every 0.1 s
+    /// (LC_Movement_Smooth_Local._detectAndSyncWalk), so the character looks where the player has got to as often.</summary>
+    internal const long TickFollowIntervalMs = 100;
+
+    /// <summary>The least time between two forwarded walks of the RO3 player (a stop always goes): the client's own
+    /// least time between two walk reports (LC_Movement_Smooth_Local._detectAndSyncWalk, m_fLastSyncTime + 0.1).</summary>
+    internal const long FollowWalkGapMs = 100;
 
     /// <summary>When an intermediate walk leg has this many cells left, chain the next hop seamlessly mid-stride.</summary>
     internal const int MidWalkAdvanceCells = 4;

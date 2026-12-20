@@ -155,7 +155,7 @@ public sealed partial class RathenaPlayer : IDisposable
             ClearAttackHold();
         }
         if (IsAlreadyHeadingTo(x, y, now)) return;
-        if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
+        if (!stop && now - Interlocked.Read(ref _lastWalkMs) < FollowWalkGapMs) return;
         SendSteppedWalk(x, y, updateLastWalk: true);
     }
 
