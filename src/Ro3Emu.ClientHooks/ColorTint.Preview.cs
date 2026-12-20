@@ -24,6 +24,7 @@ namespace Ro3Emu.ClientHooks
             long me = LocalPlayerId(manager);
             var local = me == long.MinValue ? null : UnitTransform(manager, me);
             if (local == null) return;
+            RememberLocal(me);
             bool dyed = Wanted.TryGetValue(me, out var mine) && (mine.HairColor > 1 || mine.ClothesColor > 1);
             if (!dyed && !_previewTinted) return;
             var hair = dyed ? Pick(HairColors, mine.HairColor) : Color.white;

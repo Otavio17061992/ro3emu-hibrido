@@ -89,6 +89,8 @@ namespace Ro3Emu.ClientHooks
                 foreach (var e in entries) { Wanted[e.UnitId] = e; Cleared.Remove(e.UnitId); }
                 _next = 0;
             }
+            try { PaintSelectScreen(); }
+            catch (Exception e) { if (_misses++ < 5) Debug.LogWarning("[Ro3Emu.Tint] select: " + e.GetType().Name + ": " + e.Message); }
             if ((Wanted.Count == 0 && Cleared.Count == 0 && !_previewTinted) || Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + IntervalSeconds;
             try { ApplyAll(); }
