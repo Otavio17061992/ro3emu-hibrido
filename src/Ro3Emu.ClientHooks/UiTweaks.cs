@@ -47,6 +47,7 @@ namespace Ro3Emu.ClientHooks
                 GuildOverhead.Tick();
                 PreviewZoom.Tick();
                 CameraZoom.Tick();
+                AuraLook.Tick();
                 PassChallenges.Tick();
                 PassButton.Tick();
                 TitleButton.Tick();

@@ -30,7 +30,7 @@ public sealed partial class HybridLooks
     ];
 
     /// <summary>The BuffConfig row of the aura; !aura changes it until the server restarts.</summary>
-    private int _auraBuff = AuraCandidates[0].Buff;
+    private int _auraBuff = AuraCandidates[1].Buff; // candidate 2, picked in game; the client tints it (Ro3Emu.ClientHooks AuraLook)
 
     /// <summary>Most rows' _iTime is 0 or -1 (endless): a day, refreshed on every scene load. (inferred)</summary>
     private const int AuraMs = 24 * 60 * 60 * 1000;
