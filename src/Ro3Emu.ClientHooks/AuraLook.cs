@@ -9,10 +9,12 @@ namespace Ro3Emu.ClientHooks
     /// (BuffBehaviorConfig _kFxName fx_buff_clarify_s1; in game Fx_Buff_Clarify_S1_High(Clone)) on the character, and this
     /// gives it RO1's colors, blue and white (inferred: from screenshots). Its parts, all HappyEngine/UberFx/Particle:
     /// <list type="bullet">
-    /// <item>yinfu, the music notes: drawn as stars with an outline (<see cref="AuraArt.StarTexture"/>);</item>
+    /// <item>yinfu, the music notes: drawn as stars with an outline (<see cref="AuraArt.StarTexture"/>), <see cref="StarMore"/>
+    /// times as many;</item>
     /// <item>yuepu, the music staff: hidden;</item>
-    /// <item>lizi (sparks) and glow: recolored blue and white, at their own brightness and alpha; the glow, the circle on the
-    /// ground, <see cref="GlowBoost"/> times brighter and <see cref="GlowGrow"/> times larger, to stand out as RO1's does.</item>
+    /// <item>lizi (sparks): recolored blue, at their own brightness and alpha;</item>
+    /// <item>glow, the circle on the ground: drawn as white light with blue rays (<see cref="AuraArt.BurstTexture"/>),
+    /// <see cref="GlowBoost"/> times brighter and <see cref="GlowGrow"/> times larger, to stand out as RO1's does.</item>
     /// </list>
     /// Checked once a second; each part is changed once.
     /// </summary>
@@ -21,10 +23,11 @@ namespace Ro3Emu.ClientHooks
         private const string Effect = "fx_buff_clarify_s1";
         private const float IntervalSeconds = 1f;
         private static readonly Color Blue = new Color(0.55f, 0.82f, 1f);
-        private const float GlowBoost = 2.2f, GlowGrow = 1.3f;
+        private const float GlowBoost = 1.8f, GlowGrow = 1.3f;
+        private const int StarMore = 4;
         private static readonly string[] ColorProperties = { "_Color", "_BaseColor", "_TintColor" };
         private static readonly HashSet<int> Done = new HashSet<int>();
-        private static Texture2D _star;
+        private static Texture2D _star, _burst;
         private static float _next;
         private static bool _logged;
 
@@ -67,21 +70,42 @@ namespace Ro3Emu.ClientHooks
             }
             bool star = part.Contains("yinfu", StringComparison.Ordinal), glow = part.Contains("glow", StringComparison.Ordinal);
             var main = ps.main;
-            main.startColor = new ParticleSystem.MinMaxGradient(star ? Color.white : Recolor(main.startColor.color));
+            var start = main.startColor.color;
+            main.startColor = new ParticleSystem.MinMaxGradient(star || glow ? new Color(1f, 1f, 1f, start.a) : Recolor(start));
             if (glow) main.startSizeMultiplier *= GlowGrow;
             if (renderer == null) return;
             var material = renderer.material; // this effect's own copy
-            if (star)
+            if (star || glow)
             {
-                var sheet = ps.textureSheetAnimation; // the notes come from an atlas: one star fills the whole texture
+                var sheet = ps.textureSheetAnimation; // the notes come from an atlas: one picture fills the whole texture
                 sheet.enabled = false;
                 if (_star == null) _star = AuraArt.StarTexture(64);
-                if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", _star);
+                if (_burst == null) _burst = AuraArt.BurstTexture(256);
+                if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", star ? _star : _burst);
             }
             foreach (var name in ColorProperties)
                 if (material.HasProperty(name))
-                    material.SetColor(name, star ? Bright(material.GetColor(name)) : glow ? Boost(Recolor(material.GetColor(name))) : Recolor(material.GetColor(name)));
+                    material.SetColor(name, star ? Bright(material.GetColor(name)) : glow ? Boost(Bright(material.GetColor(name))) : Recolor(material.GetColor(name)));
+            if (star) More(ps);
             if (!_logged) { _logged = true; Debug.Log("[Ro3Emu.AuraLook] " + Effect + " recolored blue and white, notes drawn as stars"); }
+        }
+
+        /// <summary>
+        /// <see cref="StarMore"/> times the stars: copies of the star emitter next to it, each with its own random seed (the
+        /// burst counts cannot be set in this build). They share its material, so they are drawn as stars too.
+        /// </summary>
+        private static void More(ParticleSystem ps)
+        {
+            for (int i = 1; i < StarMore; i++)
+            {
+                var copy = UnityEngine.Object.Instantiate(ps.gameObject, ps.transform.parent, false);
+                copy.name = "ro3emu_stars_" + i; // not "yinfu": never copied again
+                var other = copy.GetComponent<ParticleSystem>();
+                Done.Add(other.GetInstanceID());
+                other.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                other.randomSeed = (uint)UnityEngine.Random.Range(1, int.MaxValue);
+                other.Play(true);
+            }
         }
 
         /// <summary>Blue at the color's own brightness (its largest channel, HDR kept) and alpha.</summary>

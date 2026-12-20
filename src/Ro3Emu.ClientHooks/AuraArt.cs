@@ -2,8 +2,8 @@ using UnityEngine;
 
 namespace Ro3Emu.ClientHooks
 {
-    /// <summary>The star of the level 99 aura (<see cref="AuraLook"/>), made in code: a white five-pointed star with a blue
-    /// outline on a clear background. No image of any game is used.</summary>
+    /// <summary>The pictures of the level 99 aura (<see cref="AuraLook"/>), made in code: a white five-pointed star with a
+    /// blue outline, and the ground circle. No image of any game is used.</summary>
     internal static class AuraArt
     {
         private static readonly Color Fill = Color.white;
@@ -23,9 +23,14 @@ namespace Ro3Emu.ClientHooks
                     var c = Color.Lerp(Outline, Fill, Mathf.Clamp01((inside * d + soft) / (2f * soft)));
                     pixels[y * size + x] = new Color(c.r, c.g, c.b, alpha);
                 }
+            return Make(pixels, size, "Ro3Emu_Ro1Aura_Star");
+        }
+
+        private static Texture2D Make(Color[] pixels, int size, string name)
+        {
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
             {
-                name = "Ro3Emu_Ro1Aura_Star",
+                name = name,
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
                 hideFlags = HideFlags.DontSave,
@@ -33,6 +38,31 @@ namespace Ro3Emu.ClientHooks
             texture.SetPixels(pixels);
             texture.Apply(true);
             return texture;
+        }
+
+        /// <summary>
+        /// The ground circle: a white ring of light with a soft white center, and rays of uneven length that turn blue
+        /// towards their tips.
+        /// </summary>
+        public static Texture2D BurstTexture(int size)
+        {
+            const int Rays = 14;
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy), a = Mathf.Atan2(dy, dx);
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.32f) / 0.07f, 2f));
+                    float center = 0.45f * Mathf.Clamp01(1f - r / 0.34f);
+                    float length = 0.7f + 0.25f * Mathf.Abs(Mathf.Sin(a * 3f + 0.8f)); // rays of uneven length
+                    float spoke = Mathf.Pow(Mathf.Abs(Mathf.Cos(a * Rays / 2f)), 10f);
+                    float ray = r < 0.3f ? 0f : spoke * Mathf.Clamp01(1f - (r - 0.3f) / (length - 0.3f));
+                    float alpha = Mathf.Clamp01(Mathf.Max(ring + center, ray * 0.9f));
+                    var c = Color.Lerp(Color.white, Outline, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((r - 0.34f) / 0.4f)));
+                    pixels[y * size + x] = new Color(c.r, c.g, c.b, alpha);
+                }
+            return Make(pixels, size, "Ro3Emu_Ro1Aura_Burst");
         }
 
         /// <summary>The ten corners of a star, outer and inner in turn, the first pointing up.</summary>
