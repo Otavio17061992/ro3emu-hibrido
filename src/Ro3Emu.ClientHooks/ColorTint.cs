@@ -188,11 +188,28 @@ namespace Ro3Emu.ClientHooks
                     textureProperty != 0 ? material.GetTexture(textureProperty) : null);
                 Originals[id] = o;
             }
+            if (part == 2) o = Originals[id] = CurrentTexture(material, o);
             if (o.TextureProperty != 0 && o.Texture != null)
                 material.SetTexture(o.TextureProperty, dye == Color.white ? o.Texture : DyedCopy(o.Texture, dye));
             else if (o.ColorProperty != 0)
                 material.SetColor(o.ColorProperty, new Color(o.Color.r * dye.r, o.Color.g * dye.g, o.Color.b * dye.b, o.Color.a));
             if (dye == Color.white) Originals.Remove(id);
+        }
+
+        /// <summary>
+        /// The body texture as the game holds it now: a world model's texture loads after its material, so one remembered
+        /// while it was still missing left the clothes to a color multiply (no change for a light dye), and a texture the game
+        /// swaps in later (a finer LOD) replaced the dyed copy. Any texture that is not one of our dyed copies becomes the
+        /// one to dye.
+        /// </summary>
+        private static (int ColorProperty, Color Color, int TextureProperty, Texture Texture) CurrentTexture(
+            Material material, (int ColorProperty, Color Color, int TextureProperty, Texture Texture) o)
+        {
+            int property = o.TextureProperty != 0 ? o.TextureProperty : FindTextureProperty(material);
+            if (property == 0) return o;
+            var current = material.GetTexture(property);
+            if (current == null || current == o.Texture || current.name.EndsWith(DyedSuffix, StringComparison.Ordinal)) return o;
+            return (o.ColorProperty, o.Color, property, current);
         }
 
         /// <summary>1 hair (Model_Hair_*), 2 body and clothes (Model_Body_*), 0 anything else (head, weapons, accessories, effects).</summary>

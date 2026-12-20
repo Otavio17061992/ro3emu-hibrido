@@ -12,6 +12,7 @@ namespace Ro3Emu.ClientHooks
     /// </summary>
     internal static partial class ColorTint
     {
+        private const string DyedSuffix = "_ro1dye";
         private static readonly string[] TextureProperties = { "_BaseMap", "_MainTex", "_BaseTex", "_Albedo" };
 
         /// <summary>Dyed copies by texture name and width (a reopened preview loads the same texture again) and dye.</summary>
@@ -66,7 +67,7 @@ namespace Ro3Emu.ClientHooks
                 RenderTexture.active = rt;
                 var copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, true)
                 {
-                    name = source.name + "_ro1dye",
+                    name = source.name + DyedSuffix,
                     wrapMode = source.wrapMode,
                     filterMode = source.filterMode,
                     anisoLevel = source.anisoLevel,
