@@ -115,7 +115,11 @@ public sealed partial class HybridCombat(
             player.CancelApproach();
             return;
         }
-        if (player.Approach(mob.Aid)) Timing(acc, $"31029 lock target={mob.Aid}: walking ahead of the attack");
+        // RO1: a click on a monster is the attack. Start it at the lock: rAthena walks (0x035F) and swings on arrival, the
+        // 0x0437 kept as its step action, instead of waiting for RO3's client to walk there and send 31102, which then
+        // finds the attack running. (inferred: the delay players saw was that walk plus a re-chase)
+        if (player.AttackTarget == mob.Aid) return;
+        StartAttack(s, acc, player, mob.Aid, "31029 lock");
     }
 
     /// <summary>
@@ -149,12 +153,20 @@ public sealed partial class HybridCombat(
         bool running = player.AttackTarget == target.Aid;
         Timing(acc, $"31102 target={target.Aid} running={running}");
         if (running || st.ActiveTargetAid == target.Aid && now - st.LastAttackSentMs < AttackResendMs) return true;
-        (st.CastAtMs, st.FirstHitPending) = (now, true);
-        player.Attack(target.Aid, continuous: true);
-        string where = player.Units.TryGetValue(target.Aid, out var u) ? $" mob {u.X},{u.Y}" : "";
-        Timing(acc, $"0x0437 sent target={target.Aid} me {player.Character.X},{player.Character.Y}{where}");
-        (st.ActiveTargetAid, st.LastAttackSentMs, st.AttackOriginX, st.AttackOriginZ) = (target.Aid, now, s.Position.X, s.Position.Z);
+        StartAttack(s, acc, player, target.Aid, "31102");
         return true;
+    }
+
+    /// <summary>A continuous 0x0437 on a mob, with the state that draws its swings and ends it on a walk away.</summary>
+    private void StartAttack(GameSession s, string acc, RathenaPlayer player, uint aid, string cause)
+    {
+        var st = State(acc);
+        long now = loop.NowMs;
+        (st.CastAtMs, st.FirstHitPending) = (now, true);
+        player.Attack(aid, continuous: true);
+        string where = player.Units.TryGetValue(aid, out var u) ? $" mob {u.X},{u.Y}" : "";
+        Timing(acc, $"0x0437 sent ({cause}) target={aid} me {player.Character.X},{player.Character.Y}{where}");
+        (st.ActiveTargetAid, st.LastAttackSentMs, st.AttackOriginX, st.AttackOriginZ) = (aid, now, s.Position.X, s.Position.Z);
     }
 
     /// <summary>31124: always answered (the client waits on it); a next skill in it is cast as a new 31102.</summary>
