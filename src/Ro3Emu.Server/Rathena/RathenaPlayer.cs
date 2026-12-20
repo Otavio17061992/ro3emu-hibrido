@@ -323,8 +323,9 @@ public sealed partial class RathenaPlayer : IDisposable
     /// <summary>
     /// Which of the account's rAthena characters an RO3 role plays (index into <paramref name="chars"/>), or -1 for a new
     /// one: the character it is linked to; else the one of its name no other role plays; else, for a role from before the
-    /// links, the first one (by slot) no other role plays and not named after another role of the account (every role of
-    /// an account used to play the first character: the first to come keeps it); else none.
+    /// links, the account's first character (by slot) when no other role plays it and it is not named after another role
+    /// of the account: every role without a character of its name used to play that one, so the first to come keeps it.
+    /// Any other character the account has was never played by a role without its name, and is not taken.
     /// </summary>
     internal static int PickChar(IReadOnlyList<(uint Cid, string Name, int Slot)> chars, CharChoice choice)
     {
@@ -339,7 +340,8 @@ public sealed partial class RathenaPlayer : IDisposable
         bool Free((uint Cid, string Name, int Slot) c) => !choice.TakenByOthers.Contains(c.Cid);
         int named = Find(c => Free(c) && string.Equals(c.Name, choice.Name, StringComparison.OrdinalIgnoreCase));
         if (named >= 0) return named;
-        return choice.LinkedCid == null ? Find(c => Free(c) && !choice.OtherRoleNames.Contains(c.Name)) : -1;
+        int first = Find(_ => true);
+        return choice.LinkedCid == null && first >= 0 && Free(chars[first]) && !choice.OtherRoleNames.Contains(chars[first].Name) ? first : -1;
     }
 
     internal static async Task<RathenaPlayer?> ConnectAsync(RathenaLink link, string user, string pass, CharChoice preferred, ILogger log)

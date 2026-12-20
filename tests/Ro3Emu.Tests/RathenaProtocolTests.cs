@@ -952,9 +952,11 @@ public sealed class RathenaProtocolTests
         Assert.Equal(1, RathenaPlayer.PickChar(AccountChars, Choice("sidekick")));
         // one another role plays is never shared, even of its name: a new one
         Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Sidekick", taken: [150_002], others: ["Veteran"])));
-        // a role from before the links takes the first free character that is not named after another role
+        // a role from before the links keeps the account's first character, the one every such role played
         Assert.Equal(0, RathenaPlayer.PickChar(AccountChars, Choice("Newcomer", others: ["Sidekick"])));
+        // but not once another role plays it or it bears another role's name, nor any other character: a new one
         Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Newcomer", taken: [150_001], others: ["Sidekick"])));
+        Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Newcomer", others: ["Veteran"])));
         // a linked role whose character is gone gets a new one, not another role's
         Assert.Equal(-1, RathenaPlayer.PickChar(AccountChars, Choice("Lost", linked: 150_009)));
     }
