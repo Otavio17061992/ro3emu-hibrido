@@ -5,20 +5,21 @@ using UnityEngine;
 namespace Ro3Emu.ClientHooks
 {
     /// <summary>
-    /// A wider mouse-wheel zoom. The game camera (RD_GameCamera, Lua global Game.Camera) has its controller
-    /// (GetCameraController; in the world RD_CameraController_LockTr) clamp the distance in ChangeCameraDistance to
-    /// _fZoomInLimit / _fZoomOutLimit of its m_kDistanceParam, which RD_CameraTransition fills from the Camera config row of
-    /// the current camera (world camera 6: 45 to 65) on every switch, as it does m_kParam. The limits of the camera's and the
-    /// controller's m_kParam and of m_kDistanceParam are widened twice a second: never nearer than <see cref="ZoomIn"/> nor
-    /// farther than <see cref="ZoomOut"/>, and a value already wider is left as it is. (inferred: values chosen to show about
-    /// RO1's field of view at the far end) The first run logs which tables were found.
+    /// A wider mouse-wheel zoom. The camera controller (RD_CameraController_LockTr.ChangeCameraDistance) clamps the distance
+    /// to _fZoomInLimit / _fZoomOutLimit, which RD_CameraTransition copies from the Camera config row of the current camera
+    /// on every switch (scene load). The rows of the free player cameras (_iDefineCamera 1: 6, 14, 93, 94, 3100002, 3500001;
+    /// world camera 6: 45 to 65) are widened in the client's config (Lua_DBManager m_kCFG_Camera:GetEntryPtr): never nearer
+    /// than <see cref="ZoomIn"/> nor farther than <see cref="ZoomOut"/>, a value already wider left as it is. (inferred:
+    /// values chosen to show about RO1's field of view at the far end) Checked every few seconds, so a config reload is
+    /// widened again; the camera in use takes it at its next switch. The rows' values are logged when they change.
     /// </summary>
     internal static class CameraZoom
     {
         private const double ZoomIn = 25, ZoomOut = 100;
-        private const float IntervalSeconds = 0.5f;
+        private const float IntervalSeconds = 3f;
+        private static readonly long[] FreeCameras = { 6, 14, 93, 94, 3100002, 3500001 };
         private static float _next;
-        private static bool _logged;
+        private static int _warnings, _logs;
 
         /// <summary>From UiTweaks.Tick.</summary>
         public static void Tick()
@@ -27,38 +28,37 @@ namespace Ro3Emu.ClientHooks
             _next = Time.unscaledTime + IntervalSeconds;
             try
             {
-                var camera = LuaPatches.Global?.Obf_LuA<Obf_R.Obf_ff>("Game.Camera");
-                if (camera == null)
+                var global = LuaPatches.Global;
+                var db = global?.Obf_RuA<Obf_R.Obf_ff>("Lua_DBManager");
+                var res = db?.Obf_RuA<Obf_R.Obf_Ef>("GetInstance")?.Obf_HuA(db);
+                var manager = res != null && res.Length > 0 ? res[0] as Obf_R.Obf_ff : null;
+                var config = manager?.Obf_RuA<Obf_R.Obf_ff>("m_kCFG_Camera");
+                var entry = config?.Obf_RuA<Obf_R.Obf_Ef>("GetEntryPtr");
+                if (entry == null) return;
+                StringBuilder log = null;
+                foreach (long id in FreeCameras)
                 {
-                    if (!_logged && Time.unscaledTime > 90f) { _logged = true; Debug.LogWarning("[Ro3Emu.CameraZoom] no Lua Game.Camera"); }
-                    return;
+                    var got = entry.Obf_HuA(config, id);
+                    if (got != null && got.Length > 0 && got[0] is Obf_R.Obf_ff row) Widen(row, id, ref log);
                 }
-                var res = camera.Obf_RuA<Obf_R.Obf_Ef>("GetCameraController")?.Obf_HuA(camera);
-                var controller = res != null && res.Length > 0 ? res[0] as Obf_R.Obf_ff : null;
-                var log = _logged ? null : new StringBuilder("[Ro3Emu.CameraZoom]");
-                Widen(camera.Obf_RuA<Obf_R.Obf_ff>("m_kParam"), "camera m_kParam", log);
-                Widen(controller?.Obf_RuA<Obf_R.Obf_ff>("m_kParam"), "controller m_kParam", log);
-                Widen(controller?.Obf_RuA<Obf_R.Obf_ff>("m_kDistanceParam"), "controller m_kDistanceParam", log);
-                if (log != null && controller != null)
-                {
-                    _logged = true;
-                    Debug.Log(log.ToString());
-                }
+                if (log != null && _logs++ < 5) Debug.Log(log.ToString());
             }
             catch (Exception e)
             {
-                if (!_logged) { _logged = true; Debug.LogWarning("[Ro3Emu.CameraZoom] " + e.GetType().Name + ": " + e.Message); }
+                if (_warnings++ < 3) Debug.LogWarning("[Ro3Emu.CameraZoom] " + e.GetType().Name + ": " + e.Message);
             }
         }
 
-        private static void Widen(Obf_R.Obf_ff param, string name, StringBuilder log)
+        private static void Widen(Obf_R.Obf_ff row, long id, ref StringBuilder log)
         {
-            if (param == null) { log?.Append(' ').Append(name).Append(": none;"); return; }
-            double zoomIn = Number(param.Obf_RuA<object>("_fZoomInLimit"));
-            double zoomOut = Number(param.Obf_RuA<object>("_fZoomOutLimit"));
-            log?.Append(' ').Append(name).Append(' ').Append(zoomIn).Append('-').Append(zoomOut).Append(';');
-            if (!double.IsNaN(zoomIn) && zoomIn > ZoomIn) param.Obf_luA<string, double>("_fZoomInLimit", ZoomIn);
-            if (!double.IsNaN(zoomOut) && zoomOut < ZoomOut) param.Obf_luA<string, double>("_fZoomOutLimit", ZoomOut);
+            double zoomIn = Number(row.Obf_RuA<object>("_fZoomInLimit"));
+            double zoomOut = Number(row.Obf_RuA<object>("_fZoomOutLimit"));
+            if (double.IsNaN(zoomIn) || double.IsNaN(zoomOut) || (zoomIn <= ZoomIn && zoomOut >= ZoomOut)) return;
+            if (zoomIn > ZoomIn) row.Obf_luA<string, double>("_fZoomInLimit", ZoomIn);
+            if (zoomOut < ZoomOut) row.Obf_luA<string, double>("_fZoomOutLimit", ZoomOut);
+            log ??= new StringBuilder("[Ro3Emu.CameraZoom] zoom widened:");
+            log.Append(" camera ").Append(id).Append(' ').Append(zoomIn).Append('-').Append(zoomOut).Append(" now ")
+                .Append(Number(row.Obf_RuA<object>("_fZoomInLimit"))).Append('-').Append(Number(row.Obf_RuA<object>("_fZoomOutLimit"))).Append(';');
         }
 
         private static double Number(object value) => value switch

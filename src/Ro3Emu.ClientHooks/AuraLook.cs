@@ -30,7 +30,7 @@ namespace Ro3Emu.ClientHooks
         private static readonly string[] ColorProperties = { "_Color", "_BaseColor", "_TintColor" };
         private static readonly HashSet<int> Done = new HashSet<int>();
         private static Texture2D _star, _burst, _crown;
-        private const float CrownSize = 0.8f;
+        private const float CrownSize = 0.8f, ShownAlpha = 0.9f;
         private static float _next;
         private static bool _logged;
 
@@ -78,7 +78,8 @@ namespace Ro3Emu.ClientHooks
             var bySpeed = ps.colorBySpeed;
             bySpeed.enabled = false;
             var start = main.startColor.color;
-            main.startColor = new ParticleSystem.MinMaxGradient(star || glow ? new Color(1f, 1f, 1f, start.a) : Recolor(start));
+            float alpha = Math.Max(start.a, ShownAlpha); // the switched-off gradients also carried the fade in: without them a low start alpha hid the parts
+            main.startColor = new ParticleSystem.MinMaxGradient(star || glow ? new Color(1f, 1f, 1f, alpha) : Recolor(new Color(start.r, start.g, start.b, alpha)));
             if (glow) main.startSizeMultiplier *= GlowGrow;
             if (renderer == null) return;
             var material = renderer.material; // this effect's own copy
