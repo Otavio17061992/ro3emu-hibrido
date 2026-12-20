@@ -1,6 +1,6 @@
 # Handoff: Perseguição contínua de monstros em movimento no cliente 3D (RO3)
 
-Status: pendente
+Status: feito (Claude, commit 5799963; falta conferir ao vivo)
 
 ## Contexto e problema observado ao vivo
 Quando o jogador clica em um monstro no modo híbrido e o monstro muda de posição logo depois (ex.: `orcsdun01` `14:35:45`–`14:35:47` em `hybrid-timing.log`), o personagem 3D no cliente RO3 para de andar e **não persegue** o monstro até a nova posição.
@@ -34,3 +34,21 @@ Fazer o **personagem 3D na tela do cliente RO3** continuar andando/perseguindo o
 2. Clicar no chão para andar para longe cancela a perseguição imediatamente.
 3. Build Release sem avisos (`Ro3Emu.Server` + `Ro3Emu.ClientHooks`), `HybridCombatTests` + `CodeShapeTests` + `HookOrderTests` + `dotnet format whitespace` verdes.
 4. Atualizar este handoff para `Status: feito` com o hash do commit.
+
+## Resultado (Claude, 5799963)
+- **Cliente (`HybridChase.cs`, chamado em `UiTweaks.Tick`):** o RO3 só aperta o ataque normal uma vez por clique
+  (`LC_Actor_ControlMove.HandleColliderBase` -> `Battle.RJ_onClickSkill {iSkillId = CurrentNormalAttackSkillId, bOnlyClick = true}`).
+  A perseguição dele (componente `LockTarget`, em `CheckSkillPreSendToServerByTarget`) só existe dentro desse aperto.
+  O hook aperta de novo enquanto:
+  - o alvo selecionado é um mob híbrido vivo;
+  - ele está além do alcance (`GetSkillCastingRang` + `m_fModelDamageRadius`);
+  - o jogador está parado.
+
+  O RO3 então anda até o mob e manda o 31102.
+  - Andar por conta própria (movendo sem `LockTarget` e sem skill) ou trocar de alvo cancela.
+  - Um novo ataque no mob rearma.
+  - Desiste após 3 apertos sem efeito (mob fora do alcance de perseguição).
+- **Servidor (`RathenaPlayer.FollowRo3`):** um passo do RO3 que *aproxima* do alvo não conta mais como "andar para longe".
+  Antes, o raio estreitado fazia a perseguição de um mob que fugiu encerrar o 0x0437.
+  - Teste: `HybridCombatTests.ChasingAMobThatRanOffKeepsTheAttack`. Ele falha sem a correção.
+- Não usei `ErrorCodes.SkillDistance` no 31102: o cliente já mede o alcance e persegue sozinho antes de enviar.
