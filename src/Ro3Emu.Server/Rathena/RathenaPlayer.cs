@@ -137,7 +137,12 @@ public sealed partial class RathenaPlayer : IDisposable
         {
             if (Units.TryGetValue(target, out var t) && !t.Dead)
             {
-                if (ShouldSuppressWalkForAttack(stop, Cells(cell, PackCell(t.X, t.Y)), Volatile.Read(ref _attackRadius))) return;
+                int toTarget = Cells(cell, PackCell(t.X, t.Y));
+                // the hold narrows as RO3's player closes in: an attack started from afar (at the lock) would otherwise keep
+                // the rAthena character at the mob while the RO3 one walked back up to its starting distance, hit from afar
+                int radius = Math.Min(Volatile.Read(ref _attackRadius), Math.Max(AttackChaseCells, toTarget + 1));
+                Volatile.Write(ref _attackRadius, radius);
+                if (ShouldSuppressWalkForAttack(stop, toTarget, radius)) return;
                 stop = true; // a deliberate walk away: send it now so rAthena ends the continuous attack
             }
             ClearAttackHold();
