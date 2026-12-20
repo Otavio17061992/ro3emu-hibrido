@@ -102,6 +102,15 @@ public sealed class RathenaProtocolTests
     }
 
     [Theory]
+    [InlineData(0x0A41, 18)] // ZC_SKILL_SCALE: a mob's ground skill cast broke the link before
+    [InlineData(0x0AE4, 89)]
+    [InlineData(0x0AE5, -1)]
+    [InlineData(0x0A82, 46)]
+    [InlineData(0x0A83, 46)]
+    public void EnumHeaderPacketsHaveTheirLengthsWithoutTheGeneratedTable(int id, int length) =>
+        Assert.Equal(length, RoPacketTable.Empty.Length((ushort)id));
+
+    [Theory]
     [InlineData("")]
     [InlineData("Poring")]
     [InlineData("Fabre")]

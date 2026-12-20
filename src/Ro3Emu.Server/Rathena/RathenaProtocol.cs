@@ -118,6 +118,22 @@ internal sealed class RoPacketTable(IReadOnlyDictionary<ushort, int> generated)
         0x0A0A => 57, // ZC_ADD_ITEM_TO_STORE3: index, amount, itemId uint32, type, identified, damaged, refine, cards, options
         0x00F6 => 8,  // ZC_DELETE_ITEM_FROM_STORE: index, amount
         0x00F8 => 2,  // ZC_CLOSE_STORE
+        _ => ManualEnumHeaders(id),
+    };
+
+    /// <summary>
+    /// Packets whose id rAthena gives in packets_struct.hpp's <c>enum packet_headers</c> instead of DEFINE_PACKET_HEADER,
+    /// which the generated table left out (the ids active for PACKETVER 20200401). An unknown id ends the connection:
+    /// a mob casting a ground skill (clif_skill_scale) broke it after <c>@monster 1039</c>.
+    /// </summary>
+    private static int ManualEnumHeaders(ushort id) => id switch
+    {
+        0x0A41 => 18, // skillscale, PACKET_ZC_SKILL_SCALE: AID, skill_id, skill_lv, x, y, casttime
+        0x0AE4 => 89, // partymemberinfo, PACKET_ZC_ADD_MEMBER_TO_GROUP (GID, class_ and baseLevel since 20171207)
+        0x0AE5 => -1, // partyinfo, PACKET_ZC_GROUP_LIST: len, partyName, members[]
+        0x0AC2 => -1, // rodexmailList (PACKETVER >= 20170419): len, ...
+        0x0A82 => 46, // guildExpulsion, PACKET_ZC_ACK_BAN_GUILD3: reason[40], GID
+        0x0A83 => 46, // guildLeave, PACKET_ZC_ACK_LEAVE_GUILD2: GID, reason[40]
         _ => 0,
     };
 }
