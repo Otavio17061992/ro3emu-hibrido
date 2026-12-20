@@ -40,17 +40,18 @@ namespace Ro3Emu.ClientHooks
             new Color(1.00f, 0.35f, 0.35f), // 9 red
         };
 
-        /// <summary>Index = RO1 clothes color id (min_cloth_color 1 = the RO3 outfit's own color). (inferred)</summary>
+        /// <summary>Index = RO1 clothes color id (min_cloth_color 1 = the RO3 outfit's own color): the color a mid-gray cloth pixel
+        /// takes (ColorTint.Texture colorizes by luminance). (inferred)</summary>
         internal static readonly Color[] ClothesColors =
         {
             Color.white, Color.white,
-            new Color(1.00f, 0.45f, 0.45f), // 2 red
-            new Color(0.50f, 0.65f, 1.00f), // 3 blue
-            new Color(0.55f, 0.95f, 0.55f), // 4 green
-            new Color(1.00f, 0.95f, 0.50f), // 5 yellow
-            new Color(0.80f, 0.55f, 1.00f), // 6 purple
-            new Color(0.40f, 0.40f, 0.42f), // 7 black
-            new Color(1.20f, 1.20f, 1.20f), // 8 white
+            new Color(0.80f, 0.18f, 0.18f), // 2 red
+            new Color(0.22f, 0.38f, 0.85f), // 3 blue
+            new Color(0.28f, 0.70f, 0.30f), // 4 green
+            new Color(0.92f, 0.80f, 0.28f), // 5 yellow
+            new Color(0.55f, 0.28f, 0.80f), // 6 purple
+            new Color(0.16f, 0.16f, 0.18f), // 7 black
+            new Color(0.92f, 0.92f, 0.94f), // 8 white
         };
 
         private static readonly string[] ColorProperties = { "_BaseColor", "_Color", "_MainColor", "_TintColor", "_DiffuseColor" };

@@ -6,7 +6,7 @@ namespace Ro3Emu.ClientHooks
 {
     /// <summary>
     /// Clothes dye: the body material's texture (_BaseMap of ROMeta/3DCharacter/BattleBase) is copied through a render
-    /// texture (the asset is not CPU-readable) and every pixel that is not skin is multiplied by the dye. One copy per
+    /// texture (the asset is not CPU-readable) and every pixel that is not skin is colorized with the dye (<see cref="Colorize"/>). One copy per
     /// texture and color, shared by every model that wears it. The skin test is a color rule (inferred): light, warm,
     /// lightly saturated pixels with red ≥ green ≥ blue.
     /// </summary>
@@ -45,7 +45,7 @@ namespace Ro3Emu.ClientHooks
             {
                 var p = pixels[i];
                 if (IsSkin(p)) { skin++; continue; }
-                pixels[i] = new Color32(Scale(p.r, dye.r), Scale(p.g, dye.g), Scale(p.b, dye.b), p.a);
+                pixels[i] = Colorize(p, dye);
             }
             made.SetPixels32(pixels);
             made.Apply(true);
@@ -81,7 +81,21 @@ namespace Ro3Emu.ClientHooks
             }
         }
 
-        private static byte Scale(byte value, float factor) => (byte)Math.Min(255, (int)(value * factor + 0.5f));
+        /// <summary>
+        /// One dye on the whole outfit, as an RO1 palette: the pixel's luminance keeps its light and shade, the dye gives the
+        /// color (a mid-gray pixel becomes the dye), and a tenth of the original stays for its detail. Multiplying instead
+        /// left each part in its own tone (brown cloth, gray metal) and differed between the world and preview textures.
+        /// </summary>
+        internal static Color32 Colorize(Color32 p, Color dye)
+        {
+            float lum = (0.299f * p.r + 0.587f * p.g + 0.114f * p.b) / 255f * 2f;
+            return new Color32(Mix(p.r, dye.r * lum), Mix(p.g, dye.g * lum), Mix(p.b, dye.b * lum), p.a);
+        }
+
+        private const float KeptDetail = 0.1f;
+
+        private static byte Mix(byte original, float dyed) =>
+            (byte)Math.Min(255, (int)((original / 255f * KeptDetail + Math.Min(1f, dyed) * (1f - KeptDetail)) * 255f + 0.5f));
 
         /// <summary>Anime skin tones: light (v ≥ 0.55), warm (hue 0-47° or 349-360°), lightly saturated, r ≥ g ≥ b. (inferred)</summary>
         internal static bool IsSkin(Color32 p)
