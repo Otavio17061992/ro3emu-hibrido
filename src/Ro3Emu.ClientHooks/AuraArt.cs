@@ -65,6 +65,38 @@ namespace Ro3Emu.ClientHooks
             return Make(pixels, size, "Ro3Emu_Ro1Aura_Burst");
         }
 
+        /// <summary>
+        /// The flames over the ring, seen from the side: a bright white band at the bottom and tongues of light of uneven
+        /// height above it, fading out upwards and towards the sides, a little blue at their tips.
+        /// </summary>
+        public static Texture2D CrownTexture(int width, int height)
+        {
+            var pixels = new Color[width * height];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    float u = (x + 0.5f) / width, v = (y + 0.5f) / height;
+                    float side = Mathf.Sin(u * Mathf.PI); // fades towards the left and right ends
+                    float tongues = 0.35f + 0.25f * Mathf.Abs(Mathf.Sin(u * 23f)) + 0.2f * Mathf.Abs(Mathf.Sin(u * 41f + 1.7f))
+                        + 0.15f * Mathf.Abs(Mathf.Sin(u * 67f + 0.4f));
+                    float flame = Mathf.Pow(Mathf.Clamp01(1f - v / tongues), 1.6f);
+                    float band = Mathf.Exp(-Mathf.Pow(v / 0.12f, 2f));
+                    float alpha = Mathf.Clamp01((flame * 0.8f + band) * side);
+                    var c = Color.Lerp(Color.white, Outline, Mathf.Clamp01(v / tongues - 0.55f));
+                    pixels[y * width + x] = new Color(c.r, c.g, c.b, alpha);
+                }
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true)
+            {
+                name = "Ro3Emu_Ro1Aura_Crown",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave,
+            };
+            texture.SetPixels(pixels);
+            texture.Apply(true);
+            return texture;
+        }
+
         /// <summary>The ten corners of a star, outer and inner in turn, the first pointing up.</summary>
         private static Vector2[] StarPoints(float outer, float inner, Vector2 center)
         {

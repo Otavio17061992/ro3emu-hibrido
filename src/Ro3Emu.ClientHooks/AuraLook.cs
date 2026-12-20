@@ -14,8 +14,10 @@ namespace Ro3Emu.ClientHooks
     /// <item>yuepu, the music staff: hidden;</item>
     /// <item>lizi (sparks): recolored blue, at their own brightness and alpha;</item>
     /// <item>glow, the circle on the ground: drawn as white light with blue rays (<see cref="AuraArt.BurstTexture"/>),
-    /// <see cref="GlowBoost"/> times brighter and <see cref="GlowGrow"/> times larger, to stand out as RO1's does.</item>
+    /// <see cref="GlowBoost"/> times brighter and <see cref="GlowGrow"/> times larger, to stand out as RO1's does, with
+    /// white flames rising from it (<see cref="Crown"/>).</item>
     /// </list>
+    /// The parts' color-over-lifetime and color-by-speed gradients are switched off: they turned everything gold.
     /// Checked once a second; each part is changed once.
     /// </summary>
     internal static class AuraLook
@@ -27,7 +29,8 @@ namespace Ro3Emu.ClientHooks
         private const int StarMore = 4;
         private static readonly string[] ColorProperties = { "_Color", "_BaseColor", "_TintColor" };
         private static readonly HashSet<int> Done = new HashSet<int>();
-        private static Texture2D _star, _burst;
+        private static Texture2D _star, _burst, _crown;
+        private const float CrownSize = 0.8f;
         private static float _next;
         private static bool _logged;
 
@@ -70,6 +73,10 @@ namespace Ro3Emu.ClientHooks
             }
             bool star = part.Contains("yinfu", StringComparison.Ordinal), glow = part.Contains("glow", StringComparison.Ordinal);
             var main = ps.main;
+            var overLife = ps.colorOverLifetime; // the effect's own gradients turn every part gold
+            overLife.enabled = false;
+            var bySpeed = ps.colorBySpeed;
+            bySpeed.enabled = false;
             var start = main.startColor.color;
             main.startColor = new ParticleSystem.MinMaxGradient(star || glow ? new Color(1f, 1f, 1f, start.a) : Recolor(start));
             if (glow) main.startSizeMultiplier *= GlowGrow;
@@ -87,7 +94,30 @@ namespace Ro3Emu.ClientHooks
                 if (material.HasProperty(name))
                     material.SetColor(name, star ? Bright(material.GetColor(name)) : glow ? Boost(Bright(material.GetColor(name))) : Recolor(material.GetColor(name)));
             if (star) More(ps);
+            if (glow) Crown(ps, material);
             if (!_logged) { _logged = true; Debug.Log("[Ro3Emu.AuraLook] " + Effect + " recolored blue and white, notes drawn as stars"); }
+        }
+
+        /// <summary>
+        /// White flames rising from the ring: a copy of the circle's emitter drawn upright, always facing the camera
+        /// (vertical billboard), raised by half its height so it stands on the ground, with <see cref="AuraArt.CrownTexture"/>.
+        /// </summary>
+        private static void Crown(ParticleSystem glow, Material glowMaterial)
+        {
+            var copy = UnityEngine.Object.Instantiate(glow.gameObject, glow.transform.parent, false);
+            copy.name = "ro3emu_crown"; // not "glow": never changed again
+            var ps = copy.GetComponent<ParticleSystem>();
+            Done.Add(ps.GetInstanceID());
+            var main = ps.main;
+            main.startSizeMultiplier *= CrownSize;
+            var renderer = copy.GetComponent<ParticleSystemRenderer>();
+            renderer.renderMode = ParticleSystemRenderMode.VerticalBillboard;
+            renderer.pivot = new Vector3(0f, 0.5f, 0f);
+            if (_crown == null) _crown = AuraArt.CrownTexture(256, 128);
+            var material = new Material(glowMaterial) { name = "Ro3Emu_Ro1Aura_Crown" };
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", _crown);
+            renderer.sharedMaterial = material;
+            ps.Play(true);
         }
 
         /// <summary>
