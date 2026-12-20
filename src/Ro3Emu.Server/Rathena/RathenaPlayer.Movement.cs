@@ -158,7 +158,11 @@ public sealed partial class RathenaPlayer
     /// <summary>
     /// ZC_NOTIFY_ACT 0x08C8 hitting the player with positive damage and dmotion: rAthena calls
     /// unit_stop_walking(bl, USW_MOVE_FULL_CELL) without USW_FIXPOS (no 0x0088 is sent), so freeze our interpolated
-    /// position at the current cell and record the hitlock end tick.
+    /// position at the current cell. The hold before walking on is the time to reach that cell's centre, not the damage
+    /// motion: with rAthena's official damage_walk_delay 0 (conf/battle/battle.conf) unit_set_walkdelay only stops the unit
+    /// on the closest cell centre and sets no canmove_tick, so the next move is taken at once. Held for the whole damage
+    /// motion (up to 0.84 s a hit), the character stood still under every mob that struck it while the RO3 player ran on,
+    /// three to six cells ahead.
     /// </summary>
     private void OnSelfHit(ActionPerformedEvent act)
     {
@@ -172,7 +176,7 @@ public sealed partial class RathenaPlayer
             _isWalking = false;
             _pendingWalkAck = false;
             Character = Character with { X = curX, Y = curY };
-            _hitlockUntilMs = Math.Max(_hitlockUntilMs, now + Math.Clamp(act.DmgSpeed, 1, 2000));
+            _hitlockUntilMs = Math.Max(_hitlockUntilMs, now + Math.Min(act.DmgSpeed, _walkSpeedMs));
         }
     }
 

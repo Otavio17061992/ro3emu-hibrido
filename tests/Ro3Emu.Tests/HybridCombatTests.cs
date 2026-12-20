@@ -424,6 +424,7 @@ public sealed class HybridCombatTests
     public async Task TheRathenaCharacterFollowsARunningPlayerBetweenItsWalkReports()
     {
         string dir = NewTempDir("pos-ahead");
+        const uint OrcAid = 110_016_300;
         try
         {
             await using var fake = new FakeRathenaServer
@@ -433,6 +434,7 @@ public sealed class HybridCombatTests
                 StartY = 20,
                 OnLoadEndAck = async f =>
                 {
+                    await f.SendSpawnUnitAsync(OrcAid, RathenaUnitKind.Mob, 1002, 21, 23, 4, "Orc", hp: 500, maxHp: 500);
                     await f.SendFullStatusAsync(
                         statusPoints: 0,
                         str: 10, neededStr: 2, agi: 10, neededAgi: 2, vit: 10, neededVit: 2,
@@ -458,6 +460,21 @@ public sealed class HybridCombatTests
             if (walk == default) walk = await fake.WaitForWalkAsync(TestServer.DefaultWait);
             Assert.Equal(20, walk.X);
             Assert.InRange(walk.Y, 22, 26);
+
+            // a mob's hit stops the character on its cell (official damage_walk_delay 0: no walk delay): once it reaches that
+            // cell it walks on, well within the 0.8 s damage motion, while the RO3 player keeps running. The hit's own pull
+            // (the player stands apart) goes first; what is measured is the walk after it.
+            await fake.SendPlayerMoveAsync(20, 20, walk.X, walk.Y);
+            await bot.WalkAsync(20.5f, 0f, 24.5f);
+            await server.UntilAsync(() => session.Position.Z > 24f, "the second run report taken");
+            using var drawn = bot.Inbox.Expect(e => e.IsGame(CombatService.SkillHit));
+            await fake.SendCombatActionAsync(OrcAid, fake.AccountId, damage: 50, div: 1, actionType: 0, srcSpeed: 400, dmgSpeed: 800);
+            await drawn.WaitAsync(TestServer.DefaultWait);
+            while (fake.TryReadWalk(out _)) { }
+            (int X, int Y) resumed = default;
+            for (int i = 0; i < 6 && !fake.TryReadWalk(out resumed); i++) await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+            Assert.True(resumed != default, "no walk within 0.6 s of the hit");
+            Assert.InRange(resumed.Y, 22, 30);
         }
         finally
         {
