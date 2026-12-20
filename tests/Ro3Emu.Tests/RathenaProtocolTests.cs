@@ -894,12 +894,12 @@ public sealed class RathenaProtocolTests
         Assert.NotEqual(primary, retry1);
         Assert.NotEqual(retry1, retry2);
 
-        // SP_SPEED conversion matches RO1 ms/cell cadence
+        // SP_SPEED conversion matches RO1 ms/cell cadence and stays strictly below RO3's 875 run-animation threshold
         Assert.Equal(667, Ro1StatRules.WalkSpeedToRo3(150));
         Assert.Equal(833, Ro1StatRules.WalkSpeedToRo3(120));
-        Assert.Equal(893, Ro1StatRules.WalkSpeedToRo3(112));
+        Assert.Equal(Ro1StatRules.MaxRo3WalkSpeed, Ro1StatRules.WalkSpeedToRo3(112));
         Assert.Equal(333, Ro1StatRules.WalkSpeedToRo3(300));
-        Assert.Equal(1200, Ro1StatRules.WalkSpeedToRo3(50));
+        Assert.Equal(Ro1StatRules.MaxRo3WalkSpeed, Ro1StatRules.WalkSpeedToRo3(50));
         Assert.Equal(200, Ro1StatRules.WalkSpeedToRo3(900));
     }
 }

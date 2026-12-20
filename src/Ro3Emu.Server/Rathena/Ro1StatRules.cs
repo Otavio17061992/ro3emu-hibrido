@@ -53,8 +53,16 @@ public static class Ro1StatRules
     public static int AmotionToAspd(int amotion) => Math.Clamp((2000 - amotion) / 10, 1, 190);
 
     /// <summary>
-    /// Converts rAthena's SP_SPEED (ms per cell, map.hpp DEFAULT_WALK_SPEED = 150) to RO3's Speed attribute (cm/s,
-    /// where 1 cell = 1 m): 150 ms/cell -> 667 (6.67 m/s), 120 ms/cell (Increase AGI) -> 833 (8.33 m/s).
+    /// Highest RO3 Speed attribute sent in hybrid mode: RO3 switches to its sprint/run animation at 875
+    /// (CharacterService.Progression.cs), which breaks combat-stance walk blending after attacking (character slides
+    /// frozen in attack pose). Keeping speed &lt;= 850 preserves smooth walk and combat-walk animations.
     /// </summary>
-    public static int WalkSpeedToRo3(int msPerCell) => Math.Clamp((int)Math.Round(100_000.0 / Math.Max(1, msPerCell)), 200, 1200);
+    public const int MaxRo3WalkSpeed = 850;
+
+    /// <summary>
+    /// Converts rAthena's SP_SPEED (ms per cell, map.hpp DEFAULT_WALK_SPEED = 150) to RO3's Speed attribute (cm/s,
+    /// where 1 cell = 1 m): 150 ms/cell -> 667 (6.67 m/s), 120 ms/cell (Increase AGI) -> 833 (8.33 m/s), capped at
+    /// <see cref="MaxRo3WalkSpeed"/> (below RO3's 875 run-animation threshold).
+    /// </summary>
+    public static int WalkSpeedToRo3(int msPerCell) => Math.Clamp((int)Math.Round(100_000.0 / Math.Max(1, msPerCell)), 200, MaxRo3WalkSpeed);
 }
