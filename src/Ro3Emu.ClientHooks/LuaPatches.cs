@@ -129,6 +129,7 @@ namespace Ro3Emu.ClientHooks
                     ?? Module(manager, global, "lc_unit_npc"), Module(manager, global, "lua_unitactconfig"));
                 GraphicsEnhancer.Install(global);
                 HybridNpcGuard.Install(manager, global);
+                SelfSelectMark.Install(manager, global);
                 Debug.Log("[Ro3Emu.LuaPatches] lc_itemshowfunc: " + added + " card show-func method(s) added; stall name limit "
                     + (param != null ? StallNameMaxLength.ToString() : "not set (publicparamconfig missing)"));
             }
