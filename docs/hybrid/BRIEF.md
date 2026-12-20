@@ -63,6 +63,11 @@ rAthena pré-renewal (C:\Ragnarok\2_Server, PACKETVER 20200401, sem ofuscação)
 - Não alterar a instalação original do RO3Emu (`C:\Ragnarok3\RO3Emu-win-x64`) nem a do jogo além do que o
   `ClientTools play` já faz.
 - Atributos param em 99 (regra do RO1).
+- Configuração do rAthena que o híbrido assume (`conf/import/battle_conf.txt`): `delay_battle_damage: no`. O dano
+  normal entra no HP no mesmo instante em que o golpe é mostrado, e não depois da animação de ataque (até 1 s). Isso
+  não é oficial, mas o RO3 desenha o número na hora do `0x08C8`, e com o atraso a barra de HP caía até 1 s depois.
+  O `damage_walk_delay` continua no valor oficial (0): o golpe só para o personagem na célula
+  (`RathenaPlayer.OnSelfHit`).
 
 ## Como compilar, rodar e testar
 
