@@ -151,6 +151,27 @@ public sealed partial class RathenaLink : IDisposable
     /// The RO3 player of an account walked: the rAthena character follows when the RO3 scene is the one its rAthena map
     /// is calibrated to. The map comes from the character, not from the scene: several rAthena maps can share a scene.
     /// </summary>
+    /// <summary>The RO3 player may stand this many cells from the rAthena character before a hit pulls the character over. (inferred)</summary>
+    public const int ApartCells = 2;
+
+    /// <summary>
+    /// A hit or miss involving the player arrived: when the RO3 player stands more than <see cref="ApartCells"/> from the
+    /// rAthena character (rAthena fights where the character is), the character walks to the RO3 player
+    /// (<see cref="RathenaPlayer.ForceFollow"/>), so a mob has to come near the player that is seen before it strikes again.
+    /// True when it was pulled; the cells apart come out for the log.
+    /// </summary>
+    public bool PullToRo3(string account, long scene, float x, float z, out int apart)
+    {
+        apart = 0;
+        if (Player(account) is not { } player) return false;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Follows || cal.SceneEntry != scene) return false;
+        int cx = (int)MathF.Floor(x - cal.OffsetX), cy = (int)MathF.Floor(z - cal.OffsetZ);
+        apart = player.CellsFrom(cx, cy);
+        if (apart <= ApartCells) return false;
+        player.ForceFollow(cx, cy);
+        return true;
+    }
+
     public void Ro3Walked(string account, long scene, float x, float z, bool stop)
     {
         if (Player(account) is not { } player) return;

@@ -256,6 +256,31 @@ public sealed partial class RathenaPlayer : IDisposable
         return true;
     }
 
+    /// <summary>Cells between the rAthena character and cell (x, y) (Chebyshev, as RO1's ranges).</summary>
+    public int CellsFrom(int x, int y) => Cells(PackCell(x, y), PackCell(Character.X, Character.Y));
+
+    private long _lastForceMs;
+
+    /// <summary>
+    /// The RO3 player stands well apart from the rAthena character (an attack hold kept them apart): walk the character
+    /// there now (CZ_REQUEST_MOVE2 0x035F), whatever the hold, which ends its attack as a walk does in RO1. At most every
+    /// <see cref="ForceFollowIntervalMs"/>.
+    /// </summary>
+    public void ForceFollow(int x, int y)
+    {
+        long now = NowMs;
+        if (!Alive || now - Interlocked.Read(ref _lastForceMs) < ForceFollowIntervalMs) return;
+        Interlocked.Exchange(ref _lastForceMs, now);
+        ClearAttackHold();
+        Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
+        Interlocked.Exchange(ref _lastWalkMs, now);
+        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
+        Pkt.WritePos(mv, 2, x, y, 0);
+        Send(mv);
+    }
+
+    private const long ForceFollowIntervalMs = 300;
+
     /// <summary>The lock went to nothing or elsewhere: RO3's position reports count again.</summary>
     public void CancelApproach() => Interlocked.Exchange(ref _approachTarget, 0);
 

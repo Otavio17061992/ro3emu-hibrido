@@ -222,6 +222,11 @@ public sealed partial class HybridCombat(
         if (!RathenaEvents.IsCombatAction(ev.ActionType) || s.Role is not { } role || s.SceneLoading || !s.ReceivesMessages) return;
         if (Side(s, role.Id, account, player, ev.SrcId) is not { } src || Side(s, role.Id, account, player, ev.TargetId) is not { } dst) return;
         if (src.Self && dst.Self) return;
+        // rAthena fights where its character stands: one left apart from the RO3 player (an attack hold) is pulled over,
+        // so a mob must come near the player that is seen to strike again
+        // (only when the player is struck: its own attack may lead the RO3 walk by a cell or two while it closes in)
+        if (dst.Self && link.PullToRo3(account, s.SceneEntry, s.Position.X, s.Position.Z, out int apart))
+            Timing(account, $"0x08C8 {ev.SrcId}->{ev.TargetId} with the character {apart} cells from the RO3 player: pulled over");
         if (src.Self) TimeSwing(account, ev);
         long damage = Math.Max(0L, ev.Damage) + Math.Max(0L, ev.Damage2);
         bool miss = ev.ActionType == RathenaEvents.DmgLuckyDodge || damage <= 0;
