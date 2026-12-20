@@ -852,4 +852,27 @@ public sealed class RathenaProtocolTests
         Assert.Null(RathenaPlayer.TryParseStorageClosedPacket(new byte[1]));
         Assert.Null(RathenaPlayer.TryParseStorageClosedPacket(new byte[2]));
     }
+
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(110_000_001u)]
+    [InlineData(uint.MaxValue)]
+    public void HybridUidSkillUnitIsDisjointFromUnitsAndFloorItemsAndBelowTwoTo53(uint unitAid)
+    {
+        long skillUid = HybridUid.FromSkillUnit(unitAid);
+        long unitUid = HybridUid.FromAid(unitAid);
+        long floorUid = HybridUid.FromFloorItem(unitAid);
+
+        Assert.True(HybridUid.IsHybrid(skillUid));
+        Assert.True(HybridUid.IsSkillUnit(skillUid));
+        Assert.False(HybridUid.IsUnit(skillUid));
+        Assert.False(HybridUid.IsFloorItem(skillUid));
+        Assert.Equal(unitAid, HybridUid.ToSkillUnitAid(skillUid));
+        Assert.True(skillUid > 0 && skillUid < (1L << 53));
+
+        Assert.NotEqual(unitUid, skillUid);
+        Assert.NotEqual(floorUid, skillUid);
+        Assert.False(HybridUid.IsSkillUnit(unitUid));
+        Assert.False(HybridUid.IsSkillUnit(floorUid));
+    }
 }

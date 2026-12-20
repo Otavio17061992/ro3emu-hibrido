@@ -5,7 +5,7 @@ namespace Ro3Emu.Server.Rathena;
 /// which the client keeps exact (unit ids pass through a double array, LC_InteractManager m_kShareMemory), and is
 /// outside every native RO3 id range (1L &lt;&lt; 40 .. 52: CompanionUnit has bit 50 with bit 49 clear, the war machines
 /// and siege bags stay below 2^50, TowerPetUnit starts at 2^51). The low 32 bits hold the rAthena AID as it is; bits
-/// 32..39 hold the hybrid kind (0 a unit, 1 a floor item).
+/// 32..39 hold the hybrid kind (0 a unit, 1 a floor item, 2 a persistent ground skill unit).
 /// </summary>
 public static class HybridUid
 {
@@ -20,11 +20,19 @@ public static class HybridUid
 
     /// <summary>Kind 1 of bits 32..39: an rAthena floor item (packet_dropflooritem 0x0ADD ITAID), not a unit.</summary>
     public const long FloorItemBit = 1L << 32;
+    /// <summary>Kind 2 of bits 32..39: an rAthena persistent ground skill unit (packet_skill_entry 0x09CA AID).</summary>
+    public const long SkillUnitBit = 2L << 32;
     public const long KindMask = 0xFFL << 32;
 
     public static long FromFloorItem(uint itemAid) => Base | FloorItemBit | itemAid;
 
     public static bool IsFloorItem(long uid) => IsHybrid(uid) && (uid & KindMask) == FloorItemBit;
+
+    public static long FromSkillUnit(uint unitAid) => Base | SkillUnitBit | unitAid;
+
+    public static bool IsSkillUnit(long uid) => IsHybrid(uid) && (uid & KindMask) == SkillUnitBit;
+
+    public static uint ToSkillUnitAid(long uid) => ToAid(uid);
 
     /// <summary>A mirrored unit (kind 0): what combat may target.</summary>
     public static bool IsUnit(long uid) => IsHybrid(uid) && (uid & KindMask) == 0;

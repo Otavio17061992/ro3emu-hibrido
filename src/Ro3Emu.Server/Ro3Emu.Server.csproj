@@ -34,6 +34,7 @@
     <Compile Include="..\Ro3Emu.ClientHooks\VoiceClip.cs" Link="Voice\VoiceClip.cs" />
     <Compile Include="..\Ro3Emu.ClientHooks\HybridNpcProtocol.cs" Link="Rathena\HybridNpcProtocol.cs" />
     <Compile Include="..\Ro3Emu.ClientHooks\HybridTintProtocol.cs" Link="Rathena\HybridTintProtocol.cs" />
+    <Compile Include="..\Ro3Emu.ClientHooks\HybridSkillProtocol.cs" Link="Rathena\HybridSkillProtocol.cs" />
   </ItemGroup>
 
   <ItemGroup>

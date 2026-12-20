@@ -125,7 +125,7 @@ Plans:
 **Plans:** 5 plans
 
 Plans:
-- [ ] 06-01-PLAN.md — Shared linked `77023`/`77024` `HybridSkillProtocol.cs` codec (top-level sealed DTOs, Unity `NoStdLib`-safe), `HybridSkillMap.cs` (~90+ RO1 skills, `0x09CA` ground NPCs, bijective 6-slot fallback pools, `skill_map.json`), `HybridUid` skill-unit helpers (`2L << 32`), `IHybridSkills`, and unit tests (`**Executor:** gemini`)
+- [x] 06-01-PLAN.md — Shared linked `77023`/`77024` `HybridSkillProtocol.cs` codec (top-level sealed DTOs, Unity `NoStdLib`-safe), `HybridSkillMap.cs` (~90+ RO1 skills, `0x09CA` ground NPCs, bijective 6-slot fallback pools, `skill_map.json`), `HybridUid` skill-unit helpers (`2L << 32`), `IHybridSkills`, and unit tests (`**Executor:** gemini`)
 - [ ] 06-02-PLAN.md — Verify `A1`–`A4` in rAthena source and implement `RoPacketTable.ManualSkills`, `RathenaEvents.cs` skill events (16 types)/constants, `RathenaPlayer.Skills.cs` senders (`0x0438`, `0x0366`, `0x0112`, `0x011B`) + 18 clamped `Encoding.Latin1` pure `TryParse*` parsers, plus inert `SkillService.Hybrid` (`31151`..`31160` incl. `31157`) / `HybridTickBatch` / `BulletEffect` seams (`**Executor:** claude`)
 - [ ] 06-03-PLAN.md — Server `HybridSkills` (`5025` bijective 6-slot `WhellSkills` + `skill_bars.json`, `77024`/`77023` `IMessageModule`, `31102`/`31124` active skill bridge, full `0x0B1A`..`0x011C` visuals & `0x09CA`/`0x0120` ground units), `HybridLooks` `A4` self-buffs + glow dedup, `HybridCombat` `LastLockedTargetAid`, `HybridBridges` (7 deps) & `HybridSync` (11 deps) (`**Executor:** claude`)
 - [ ] 06-04-PLAN.md — `Ro3Emu.ClientHooks` (`ServerImAdapter` `77023`/`77024`, `HybridSkillGuard` + `LuaPatches` pre-check bypass & `Alt+S` guard, `Ro1SkillUi` reusing `Ro1NpcUi.Host` raycast blocker + `0x011C` warp picker, `prebuilt/client` & stamp rebuild) and live Prontera/`prt_fild08` verification (`A5`–`A8`) (`**Executor:** claude`)
@@ -155,5 +155,5 @@ Plans:
 | 3. RO1 Progression | 3/3 | Complete | 2026-12-14 |
 | 4. RO1 Items & Drops | 4/4 | Complete | 2026-12-14 |
 | 5. RO1 NPCs & Dialogues | 5/5 | Complete | 2026-12-19 |
-| 6. RO1 Skills | 0/5 | Planned | - |
+| 6. RO1 Skills | 1/5 | In progress (06-02..06-04 Claude handoff) | - |
 | 7. RO1 Equipment Window (Alt+E) | 0/4 | Not started | - |
