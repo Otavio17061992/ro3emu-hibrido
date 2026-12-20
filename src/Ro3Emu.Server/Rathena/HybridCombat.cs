@@ -42,6 +42,12 @@ public sealed partial class HybridCombat(
     /// <summary>RO3's auto-revive countdown shown with the Dead state (30112 reviveTime), as CombatService.PlayerDiesAsync.</summary>
     private const long ReviveCountdownSec = 30;
 
+    /// <summary>
+    /// Lua_Config_EffectData 1: an m_kActionDamge with no m_kAni, gfx or sound (m_kDamageType 3, as the normal hits), so a
+    /// miss draws only its "Miss" word, without the ReceivingDamage flinch and spark of the swing's own show (1000002).
+    /// </summary>
+    private const int QuietHitShow = 1;
+
     private readonly Dictionary<string, AccountCombatState> _states = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class AccountCombatState
@@ -223,6 +229,7 @@ public sealed partial class HybridCombat(
             : ev.ActionType is RathenaEvents.DmgCritical or RathenaEvents.DmgMultiHitCritical ? DamageHitResult.Critical : DamageHitResult.Normal;
         int split = miss ? 1 : Math.Max(1, ev.Div > 1 ? ev.Div : ev.Damage > 0 && ev.Damage2 > 0 ? 2 : 1);
         var (skillId, showPoint) = SwingSkill(s, src);
+        if (miss) showPoint = QuietHitShow; // RO1: a miss does not stagger its target
         float face = MonsterService.Angle(src.Pos.X, src.Pos.Z, dst.Pos.X, dst.Pos.Z);
         if (!src.Self) mirror.SetFacing(account, ev.SrcId, face);
         long sid = combat.NextSessionId();
