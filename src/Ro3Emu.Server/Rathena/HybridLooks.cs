@@ -44,12 +44,23 @@ public sealed partial class HybridLooks(
         [116] = (1320100, 3),  // EFST_WINDWALK → Wind Walker (inferred: the closest RO3 icon)
     }.ToFrozenDictionary();
 
-    private readonly Dictionary<string, (int HairColor, int ClothesColor)> _colors = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The last 0x01D7 colors per account, with the rAthena player they came on: a Stylist preview (changelook) is
+    /// never saved, so it must not outlive that login.</summary>
+    private readonly Dictionary<string, (RathenaPlayer Player, int HairColor, int ClothesColor)> _colors = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The RO1 hair and clothes colors of an account: the last 0x01D7, else the character list's palettes (0 = none).</summary>
-    public (int HairColor, int ClothesColor) Colors(string account) =>
-        _colors.TryGetValue(account, out var c) ? c
-        : link.Player(account)?.Character is { } ch ? (ch.HairColor, ch.ClothesColor) : (0, 0);
+    /// <summary>The RO1 hair and clothes colors of an account: the last 0x01D7 of this login, else the character list's
+    /// palettes, which hold the saved colors (0 = none).</summary>
+    public (int HairColor, int ClothesColor) Colors(string account)
+    {
+        if (link.Player(account) is not { } player) return (0, 0);
+        if (_colors.TryGetValue(account, out var c) && ReferenceEquals(c.Player, player)) return (c.HairColor, c.ClothesColor);
+        return (player.Character.HairColor, player.Character.ClothesColor);
+    }
+
+    private void SetColors(string account, int hair, int clothes)
+    {
+        if (link.Player(account) is { } player) _colors[account] = (player, hair, clothes);
+    }
 
     public async Task ApplyStatusAsync(GameSession session, StatusIconEvent ev)
     {
@@ -100,11 +111,11 @@ public sealed partial class HybridLooks(
                 if (!await wardrobe.WearHybridHairAsync(session, hair)) LogHairRefused(log, role.Name, ev.Value, hair);
                 break;
             case RathenaEvents.LookHairColor:
-                _colors[account] = (ev.Value, Colors(account).ClothesColor);
+                SetColors(account, ev.Value, Colors(account).ClothesColor);
                 await PublishSceneAsync(session.SceneEntry);
                 break;
             case RathenaEvents.LookClothesColor:
-                _colors[account] = (Colors(account).HairColor, ev.Value);
+                SetColors(account, Colors(account).HairColor, ev.Value);
                 await PublishSceneAsync(session.SceneEntry);
                 break;
         }
