@@ -144,7 +144,7 @@ internal sealed class RoConnection : IDisposable
 
     public static async Task<RoConnection> ConnectAsync(string host, int port, RoPacketTable table, CancellationToken ct = default)
     {
-        var tcp = new TcpClient();
+        var tcp = new TcpClient { NoDelay = true };
         try
         {
             await tcp.ConnectAsync(host, port, ct);
