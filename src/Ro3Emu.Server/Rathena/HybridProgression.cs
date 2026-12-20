@@ -61,6 +61,10 @@ public sealed partial class HybridProgression(
 
     public void Clear(string account) => _states.Remove(account);
 
+    /// <summary>The account's rAthena base level (0 without an rAthena player).</summary>
+    public int BaseLevel(string account) =>
+        link.Player(account) is not { } player ? 0 : _states.TryGetValue(account, out var st) ? EffectiveBaseLevel(st, player) : player.Character.Level;
+
     private static int EffectiveBaseLevel(AccountProgressionState st, RathenaPlayer player) => st.HasBaseLevel ? st.BaseLevel : player.Character.Level;
 
     private static int EffectiveJobLevel(AccountProgressionState st, RathenaPlayer player) => st.HasJobLevel ? st.JobLevel : player.Character.JobLevel;

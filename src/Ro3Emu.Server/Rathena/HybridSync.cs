@@ -120,6 +120,8 @@ public sealed partial class HybridSync(
         if (self.Vitals || self.Life != HybridLifeChange.None)
             loop.PostOwned(session, () => bridges.Combat.PublishAsync(session, self.Life, self.Maxima), "hybrid vitals");
         if (self.Progression.Any) loop.PostOwned(session, () => bridges.Progression.PublishAsync(session, self.Progression), "hybrid progression");
+        if (self.Progression.BaseInfo || self.Life == HybridLifeChange.Revived)
+            loop.PostOwned(session, () => bridges.Looks.KeepAuraAsync(session, bridges.Progression.BaseLevel(account)), "hybrid aura");
         if (self.Inventory.Any) loop.PostOwned(session, () => bridges.Inventory.PublishAsync(session, self.Inventory), "hybrid inventory");
         if (self.Npc.Any) loop.PostOwned(session, () => bridges.Npc.PublishAsync(session, self.Npc), "hybrid npc");
         if (self.Warp is { } target) loop.PostOwned(session, () => ApplyWarpAsync(session, target), "hybrid warp");
@@ -281,6 +283,7 @@ public sealed partial class HybridSync(
         await bridges.Inventory.FlushDropsAsync(s);
         await bridges.Inventory.OnSceneLoadedAsync(s);
         await bridges.Looks.OnSceneLoadedAsync(s);
+        await bridges.Looks.KeepAuraAsync(s, bridges.Progression.BaseLevel(account));
     }
 
     private async Task OnSceneResyncAsync(GameSession s)
