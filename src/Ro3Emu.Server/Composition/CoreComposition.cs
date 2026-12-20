@@ -225,6 +225,8 @@ internal static partial class CoreComposition
         var worldCore = app.Services.GetRequiredService<WorldCoreService>();
 
         gm.Register("line", "[n|new|info] (TEST AID)", scene.LineCommandAsync);
+        var looks = app.Services.GetRequiredService<Rathena.HybridLooks>();
+        gm.Register("aura", "[n|buffConfigId] (TEST AID: the level 99 aura)", async (s, a) => await GmCommands.ReplyAsync(s, await looks.AuraCommandAsync(s, a)));
         gm.Register("worldcustom", "id value", async (s, a) => await worldCore.SetCustomAsync(s, new Romsg.CustomData
         { Id = long.Parse(a[0]), CustomParam = new Romsg.CustomParam { Tp = (Romsg.CustomParam.Types.ParamType)3, LongParam = long.Parse(a[1]) } }));
         gm.Register("worldleave", "seconds", (s, a) => worldCore.BeginTemporaryLeaveAsync(s, int.Parse(a[0])));
