@@ -13,9 +13,9 @@ namespace Ro3Emu.ClientHooks
     /// models wear them.
     /// <list type="bullet">
     /// <item>role list: Lua_AssetManager:GetInstance().m_kPlayer:GetRoleList(), entries romsg.RoleBaseInfo ("id");</item>
-    /// <item>role model: LC_SelectRoleManager.m_iRoleRootIndexMap maps a role's list index to its node under
-    /// SelectRoleRoot/SelectRoleNode (RoleNode1..), whose Model_Hair_* / Model_Body_* renderers are painted (inferred: the
-    /// model is parented there, SetSceneRoleModelParent). Without that map the n-th node is taken.</item>
+    /// <item>role model: the nodes under SelectRoleRoot/SelectRoleNode (RoleNode1..) that hold a Model_Hair_* / Model_Body_*
+    /// renderer, in order, are the roles in list order (inferred: the model is parented there, SetSceneRoleModelParent; the
+    /// screen has more nodes than roles). With one role and no such node, every role model under SelectRoleRoot is its.</item>
     /// </list>
     /// What was found is logged once, to check the guesses.
     /// </summary>
@@ -80,26 +80,35 @@ namespace Ro3Emu.ClientHooks
             var nodes = root.transform.Find("SelectRoleNode");
             var roles = RoleList();
             if (nodes == null || roles == null) { LogSelect("no SelectRoleNode or role list"); return; }
-            var map = LuaPatches.Global?.Obf_RuA<Obf_R.Obf_ff>("LC_SelectRoleManager")?.Obf_RuA<Obf_R.Obf_ff>("m_iRoleRootIndexMap");
+            // the nodes that hold a role model, in order: the n-th role's model (the select screen has more nodes than roles)
+            var held = new List<Transform>();
+            for (int n = 0; n < nodes.childCount; n++)
+                if (HasRoleModel(nodes.GetChild(n))) held.Add(nodes.GetChild(n));
+            int count = roles.Obf_b;
             var found = new List<string>();
-            for (int i = 1; i <= roles.Obf_b; i++)
+            for (int i = 1; i <= count; i++)
             {
                 long id = LuaPatches.ToLong(roles.Obf_ruA<long, Obf_R.Obf_ff>(i)?.Obf_RuA<object>("id"));
-                int node = map != null ? (int)LuaPatches.ToLong(map.Obf_ruA<long, object>(i)) : i;
-                if (node < 1 || node > nodes.childCount) node = i;
-                found.Add(id + "->" + node);
-                if (node > nodes.childCount || !RoleDyes.TryGetValue(id, out var dye)) continue;
+                Transform model = held.Count == count ? held[i - 1] : count == 1 ? root.transform : null;
+                found.Add(id + "->" + (model == null ? "?" : model.name));
+                if (model == null || !RoleDyes.TryGetValue(id, out var dye)) continue;
                 var hair = Pick(HairColors, dye.Hair);
                 var clothes = Pick(ClothesColors, dye.Clothes);
-                foreach (var renderer in nodes.GetChild(node - 1).GetComponentsInChildren<Renderer>(true))
+                foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
                 {
                     int part = PartOf(renderer);
-                    if (part != 0) PaintRenderer(renderer, part, hair, clothes);
+                    if (part != 0) PaintRenderer(OwnMaterials(renderer), part, hair, clothes);
                 }
             }
-            LogSelect("roles " + string.Join(", ", found) + (map == null ? " (no root map)" : "") + ", " + nodes.childCount + " node(s)");
+            LogSelect("roles " + string.Join(", ", found) + ", " + held.Count + " of " + nodes.childCount + " node(s) hold a model");
         }
 
+        private static bool HasRoleModel(Transform node)
+        {
+            foreach (var renderer in node.GetComponentsInChildren<Renderer>(false))
+                if (PartOf(renderer) != 0) return true;
+            return false;
+        }
         private static Obf_R.Obf_ff RoleList()
         {
             var cls = LuaPatches.Global?.Obf_RuA<Obf_R.Obf_ff>("Lua_AssetManager");

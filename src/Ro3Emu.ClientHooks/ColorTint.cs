@@ -125,8 +125,21 @@ namespace Ro3Emu.ClientHooks
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
             {
                 int part = PartOf(renderer);
-                if (part != 0) PaintRenderer(renderer, part, hair, clothes);
+                if (part != 0) PaintRenderer(OwnMaterials(renderer), part, hair, clothes);
             }
+        }
+
+        /// <summary>
+        /// A world or select-screen model whose materials are still the shared asset gets its own copies (Renderer.materials),
+        /// so the tint goes into them in place: the game rewrites such a renderer's property block, and its selection outline
+        /// copies the material only once selected, so a dye put elsewhere showed only while the model was selected. Not for
+        /// the equipment preview, whose materials the game already copied and animates (a copy of those stayed black).
+        /// </summary>
+        private static Renderer OwnMaterials(Renderer renderer)
+        {
+            foreach (var material in renderer.sharedMaterials)
+                if (material != null && !material.name.Contains("(Instance)", StringComparison.Ordinal)) { _ = renderer.materials; break; }
+            return renderer;
         }
 
         private static void PaintRenderer(Renderer renderer, int part, Color hair, Color clothes)
