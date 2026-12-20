@@ -11,7 +11,8 @@ namespace Ro3Emu.ClientHooks
     /// <list type="bullet">
     /// <item>yinfu, the music notes: drawn as stars with an outline (<see cref="AuraArt.StarTexture"/>);</item>
     /// <item>yuepu, the music staff: hidden;</item>
-    /// <item>lizi (sparks) and glow: recolored blue and white, at their own brightness and alpha.</item>
+    /// <item>lizi (sparks) and glow: recolored blue and white, at their own brightness and alpha; the glow, the circle on the
+    /// ground, <see cref="GlowBoost"/> times brighter and <see cref="GlowGrow"/> times larger, to stand out as RO1's does.</item>
     /// </list>
     /// Checked once a second; each part is changed once.
     /// </summary>
@@ -20,6 +21,7 @@ namespace Ro3Emu.ClientHooks
         private const string Effect = "fx_buff_clarify_s1";
         private const float IntervalSeconds = 1f;
         private static readonly Color Blue = new Color(0.55f, 0.82f, 1f);
+        private const float GlowBoost = 2.2f, GlowGrow = 1.3f;
         private static readonly string[] ColorProperties = { "_Color", "_BaseColor", "_TintColor" };
         private static readonly HashSet<int> Done = new HashSet<int>();
         private static Texture2D _star;
@@ -63,9 +65,10 @@ namespace Ro3Emu.ClientHooks
                 if (renderer != null) renderer.enabled = false;
                 return;
             }
-            bool star = part.Contains("yinfu", StringComparison.Ordinal);
+            bool star = part.Contains("yinfu", StringComparison.Ordinal), glow = part.Contains("glow", StringComparison.Ordinal);
             var main = ps.main;
             main.startColor = new ParticleSystem.MinMaxGradient(star ? Color.white : Recolor(main.startColor.color));
+            if (glow) main.startSizeMultiplier *= GlowGrow;
             if (renderer == null) return;
             var material = renderer.material; // this effect's own copy
             if (star)
@@ -76,7 +79,8 @@ namespace Ro3Emu.ClientHooks
                 if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", _star);
             }
             foreach (var name in ColorProperties)
-                if (material.HasProperty(name)) material.SetColor(name, star ? Bright(material.GetColor(name)) : Recolor(material.GetColor(name)));
+                if (material.HasProperty(name))
+                    material.SetColor(name, star ? Bright(material.GetColor(name)) : glow ? Boost(Recolor(material.GetColor(name))) : Recolor(material.GetColor(name)));
             if (!_logged) { _logged = true; Debug.Log("[Ro3Emu.AuraLook] " + Effect + " recolored blue and white, notes drawn as stars"); }
         }
 
@@ -86,6 +90,8 @@ namespace Ro3Emu.ClientHooks
             float bright = Math.Max(c.r, Math.Max(c.g, c.b));
             return new Color(Blue.r * bright, Blue.g * bright, Blue.b * bright, c.a);
         }
+
+        private static Color Boost(Color c) => new Color(c.r * GlowBoost, c.g * GlowBoost, c.b * GlowBoost, Math.Min(1f, c.a * 1.5f));
 
         /// <summary>White at the color's own brightness: the star texture carries its colors.</summary>
         private static Color Bright(Color c)

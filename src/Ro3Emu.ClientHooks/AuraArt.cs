@@ -7,20 +7,20 @@ namespace Ro3Emu.ClientHooks
     internal static class AuraArt
     {
         private static readonly Color Fill = Color.white;
-        private static readonly Color Outline = new Color(0.25f, 0.6f, 1f);
+        private static readonly Color Outline = new Color(0.15f, 0.5f, 1f);
 
         public static Texture2D StarTexture(int size)
         {
-            var star = StarPoints(size * 0.47f, size * 0.2f, new Vector2(size / 2f, size / 2f));
-            float line = size * 0.07f, soft = 1.2f;
+            var star = StarPoints(size * 0.38f, size * 0.17f, new Vector2(size / 2f, size / 2f));
+            float line = size * 0.09f, soft = 1.2f; // the outline lies outside the star's edge, so the white stays whole
             var pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
                     var p = new Vector2(x + 0.5f, y + 0.5f);
                     float d = EdgeDistance(star, p), inside = Inside(star, p) ? 1f : -1f;
-                    float alpha = Mathf.Clamp01((inside * d + soft) / (2f * soft)); // soft edge
-                    var c = Color.Lerp(Outline, Fill, Mathf.Clamp01((inside * d - line) / soft));
+                    float alpha = Mathf.Clamp01((inside * d + line + soft) / (2f * soft)); // soft outer edge
+                    var c = Color.Lerp(Outline, Fill, Mathf.Clamp01((inside * d + soft) / (2f * soft)));
                     pixels[y * size + x] = new Color(c.r, c.g, c.b, alpha);
                 }
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
