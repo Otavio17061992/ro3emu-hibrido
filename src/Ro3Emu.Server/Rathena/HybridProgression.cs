@@ -46,7 +46,7 @@ public sealed partial class HybridProgression(
         public readonly int[] BaseStats = [1, 1, 1, 1, 1, 1];
         public readonly int[] BonusStats = new int[Ro1StatRules.StatCount];
         public readonly int[] NeededPoints = [2, 2, 2, 2, 2, 2];
-        public int Atk1, Atk2, Matk1, Matk2, Def1, Def2, Mdef1, Mdef2, Hit, Flee1, Flee2, Crit, Amotion;
+        public int Atk1, Atk2, Matk1, Matk2, Def1, Def2, Mdef1, Mdef2, Hit, Flee1, Flee2, Crit, Amotion, WalkSpeedMs;
     }
 
     private readonly Dictionary<string, AccountProgressionState> _states = new(StringComparer.OrdinalIgnoreCase);
@@ -142,8 +142,9 @@ public sealed partial class HybridProgression(
         Set(AttributeId.Hit, st.Hit, st.Hit);
         Set(AttributeId.Flee, st.Flee1, st.Flee1);
         Set(AttributeId.Cri, st.Crit, st.Crit);
-        // RO3's walk speed stays RO3's: rAthena's SP_SPEED (150 ms per cell) is not RO3's speed unit
-        Set(AttributeId.Speed, RoleSessionService.DefaultSpeed, RoleSessionService.DefaultSpeed);
+        // Match RO3's walk speed to rAthena's SP_SPEED once received so neither side outruns the other
+        long speed = st.WalkSpeedMs > 0 ? Ro1StatRules.WalkSpeedToRo3(st.WalkSpeedMs) : RoleSessionService.DefaultSpeed;
+        Set(AttributeId.Speed, speed, speed);
         int aspd = Ro1StatRules.AmotionToAspd(st.Amotion);
         Set(AttributeId.BaseAspd, aspd, aspd);
         int level = EffectiveBaseLevel(st, player);

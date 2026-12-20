@@ -355,6 +355,9 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         string name, int speed = 200, int level = 1, int hp = 50, int maxHp = 50, bool isBoss = false) =>
         SendRawAsync(BuildWalkingUnit(aid, kind, job, fromX, fromY, toX, toY, name, speed, level, hp, maxHp, isBoss));
 
+    public Task SendPlayerMoveAsync(int fromX, int fromY, int toX, int toY, uint startTick = 1) =>
+        SendRawAsync(BuildPlayerMove(fromX, fromY, toX, toY, startTick));
+
     public Task SendUnitMoveAsync(uint aid, int fromX, int fromY, int toX, int toY, uint startTick = 1) =>
         SendRawAsync(BuildUnitMove(aid, fromX, fromY, toX, toY, startTick));
 
@@ -537,6 +540,14 @@ internal sealed class FakeRathenaServer : IAsyncDisposable
         BinaryPrimitives.WriteInt32LittleEndian(p.AsSpan(83), hp);
         p[87] = (byte)(isBoss ? 1 : 0);
         Array.Copy(nameBytes, 0, p, 90, nameBytes.Length);
+        return p;
+    }
+
+    public static byte[] BuildPlayerMove(int fromX, int fromY, int toX, int toY, uint startTick = 1)
+    {
+        byte[] p = Pkt.Make(12, 0x0087);
+        Pkt.W32(p, 2, startTick);
+        WriteMoveData(p, 6, fromX, fromY, toX, toY);
         return p;
     }
 

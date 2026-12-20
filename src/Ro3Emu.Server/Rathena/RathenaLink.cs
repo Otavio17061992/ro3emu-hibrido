@@ -179,6 +179,21 @@ public sealed partial class RathenaLink : IDisposable
         player.FollowRo3((int)MathF.Floor(x - cal.OffsetX), (int)MathF.Floor(z - cal.OffsetZ), stop);
     }
 
+    /// <summary>
+    /// Periodic catch-up from HybridSync.Tick: chains multi-hop walks (&gt; 12 cells), resumes walking after hitlock or
+    /// rejected .gat cells, and returns true with the authoritative rAthena cell when RO3 must be snapped back.
+    /// </summary>
+    public bool TickPositionSync(string account, long scene, float x, float z, out (string Map, int X, int Y) rubberband)
+    {
+        rubberband = default;
+        if (Player(account) is not { } player) return false;
+        if (!_maps.TryGetValue(player.Character.Map, out var cal) || !cal.Follows || cal.SceneEntry != scene) return false;
+        int cx = (int)MathF.Floor(x - cal.OffsetX), cy = (int)MathF.Floor(z - cal.OffsetZ);
+        if (!player.TickFollow(cx, cy, out var cell)) return false;
+        rubberband = (player.Character.Map, cell.X, cell.Y);
+        return true;
+    }
+
     /// <summary>How far (cells) from where the RO3 player touched its client's portal an RO1 warp may stand: RO3 portal
     /// triggers reach 2 m plus the interaction range of 4 m (SceneService.Near), RO1 warps span up to 3 cells. (inferred)</summary>
     public const int PortalReachCells = 8;

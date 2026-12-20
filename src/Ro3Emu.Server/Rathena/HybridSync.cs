@@ -65,7 +65,22 @@ public sealed partial class HybridSync(
             if (session.Account is not { } account || session.Role == null || !link.TryGetPlayer(account, out var player)) continue;
             if (!sessions.IsWinner(session)) continue;
             Drain(session, account, player);
+            SyncPlayerPosition(session, account);
         }
+    }
+
+    /// <summary>
+    /// Keeps the rAthena character catching up to the RO3 player across multi-hop walks (&gt; 12 cells), hitlocks and
+    /// unwalkable .gat edges, and snaps RO3 back to rAthena's authoritative cell if the two remain unreachable.
+    /// </summary>
+    private void SyncPlayerPosition(GameSession session, string account)
+    {
+        if (session.SceneLoading || session.Dead || !session.ReceivesMessages) return;
+        if (!link.TickPositionSync(account, session.SceneEntry, session.Position.X, session.Position.Z, out var snap)) return;
+        if (link.ToRo3(snap.Map, snap.X, snap.Y) is not { } at || at.Scene != session.SceneEntry) return;
+        var point = scene.HybridPoint(at.Scene, at.X, at.Z, session.Face) ?? GroundedFallback(session, at.Scene, at.X, at.Z);
+        LogRubberband(log, session.Role?.Name, snap.Map, snap.X, snap.Y);
+        loop.PostOwned(session, () => scene.TeleportInMapAsync(session, point), "hybrid rubberband");
     }
 
     /// <summary>
@@ -325,4 +340,7 @@ public sealed partial class HybridSync(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Hybrid: {Name} touched an RO3 portal in scene {Scene} at {X},{Z} with no rAthena warp near")]
     private static partial void LogNoWarpNear(ILogger log, string? name, long scene, float x, float z);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Hybrid: {Name} stayed unreachable from rAthena, snapping RO3 to {Map} {X},{Y}")]
+    private static partial void LogRubberband(ILogger log, string? name, string map, int x, int y);
 }

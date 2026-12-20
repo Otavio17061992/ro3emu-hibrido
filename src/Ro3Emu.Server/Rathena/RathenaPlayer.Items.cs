@@ -37,7 +37,7 @@ public sealed partial class RathenaPlayer
         ClearAttackHold();
         Interlocked.Exchange(ref _pickupTarget, itemAid);
         Interlocked.Exchange(ref _pickupUntilMs, NowMs + PickupHoldMs);
-        int cells = Cells(PackCell(Character.X, Character.Y), PackCell(x, y));
+        int cells = CellsFrom(x, y);
         if (cells <= PickupRangeCells)
         {
             SendPickup(itemAid);

@@ -170,8 +170,9 @@ public sealed partial class HybridCombat(
         long now = loop.NowMs;
         (st.CastAtMs, st.FirstHitPending) = (now, true);
         player.Attack(aid, continuous: true);
+        var (curX, curY) = player.CurrentCell();
         string where = player.Units.TryGetValue(aid, out var u) ? $" mob {u.X},{u.Y}" : "";
-        Timing(acc, $"0x0437 sent ({cause}) target={aid} me {player.Character.X},{player.Character.Y}{where}");
+        Timing(acc, $"0x0437 sent ({cause}) target={aid} me {curX},{curY}{where}");
         (st.ActiveTargetAid, st.LastAttackSentMs, st.AttackOriginX, st.AttackOriginZ) = (aid, now, s.Position.X, s.Position.Z);
     }
 
@@ -226,7 +227,10 @@ public sealed partial class HybridCombat(
         // so a mob must come near the player that is seen to strike again
         // (only when the player is struck: its own attack may lead the RO3 walk by a cell or two while it closes in)
         if (dst.Self && link.PullToRo3(account, s.SceneEntry, s.Position.X, s.Position.Z, out int apart))
-            Timing(account, $"0x08C8 {ev.SrcId}->{ev.TargetId} with the character {apart} cells from the RO3 player: pulled over");
+        {
+            var (curX, curY) = player.CurrentCell();
+            Timing(account, $"0x08C8 {ev.SrcId}->{ev.TargetId} me {curX},{curY} ro3 {(int)MathF.Floor(s.Position.X)},{(int)MathF.Floor(s.Position.Z)} ({apart} cells): stepped over");
+        }
         if (src.Self) TimeSwing(account, ev);
         long damage = Math.Max(0L, ev.Damage) + Math.Max(0L, ev.Damage2);
         bool miss = ev.ActionType == RathenaEvents.DmgLuckyDodge || damage <= 0;

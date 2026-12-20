@@ -13,6 +13,10 @@ public sealed partial class HybridProgression
         int clamped = (int)Math.Clamp(ev.Value, 0, int.MaxValue);
         switch (ev.VarId)
         {
+            case RathenaEvents.SpSpeed when clamped > 0:
+                st.WalkSpeedMs = clamped;
+                change.Stats = true;
+                break;
             case RathenaEvents.SpBaseLevel:
                 (st.PreviousNextBaseExp, st.BaseLevel, st.HasBaseLevel) = (st.NextBaseExp, Math.Max(1, clamped), true);
                 change.BaseInfo = change.Stats = change.ShowStatChange = true;

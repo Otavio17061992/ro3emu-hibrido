@@ -875,4 +875,31 @@ public sealed class RathenaProtocolTests
         Assert.False(HybridUid.IsSkillUnit(unitUid));
         Assert.False(HybridUid.IsSkillUnit(floorUid));
     }
+
+    [Fact]
+    public void StepTowardAndChooseWalkCellClampLongWalksAndSpiralOnRejection()
+    {
+        // Short walks stay exact
+        Assert.Equal((55, 82), RathenaPlayer.StepToward(51, 79, 55, 82, RathenaPlayer.MaxWalkStepCells));
+
+        // 28-cell straight and diagonal walks clamp strictly within MaxWalkStepCells (12 <= OFFICIAL_WALKPATH 14 < max_walk_path 17)
+        Assert.Equal((63, 79), RathenaPlayer.StepToward(51, 79, 79, 79, RathenaPlayer.MaxWalkStepCells));
+        Assert.Equal((32, 32), RathenaPlayer.StepToward(20, 20, 40, 40, RathenaPlayer.MaxWalkStepCells));
+
+        // Unacknowledged destination retries spiral through nearby cells instead of repeating the blocked cell
+        var primary = RathenaPlayer.ChooseWalkCell(51, 79, 54, 79, rejectedAttempts: 0);
+        var retry1 = RathenaPlayer.ChooseWalkCell(51, 79, 54, 79, rejectedAttempts: 1);
+        var retry2 = RathenaPlayer.ChooseWalkCell(51, 79, 54, 79, rejectedAttempts: 2);
+        Assert.Equal((54, 79), primary);
+        Assert.NotEqual(primary, retry1);
+        Assert.NotEqual(retry1, retry2);
+
+        // SP_SPEED conversion matches RO1 ms/cell cadence
+        Assert.Equal(667, Ro1StatRules.WalkSpeedToRo3(150));
+        Assert.Equal(833, Ro1StatRules.WalkSpeedToRo3(120));
+        Assert.Equal(893, Ro1StatRules.WalkSpeedToRo3(112));
+        Assert.Equal(333, Ro1StatRules.WalkSpeedToRo3(300));
+        Assert.Equal(1200, Ro1StatRules.WalkSpeedToRo3(50));
+        Assert.Equal(200, Ro1StatRules.WalkSpeedToRo3(900));
+    }
 }

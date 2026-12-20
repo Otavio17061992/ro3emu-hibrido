@@ -87,10 +87,10 @@ public sealed class HybridCombatTests
             Assert.Equal(poringAid, retryTarget);
             Assert.Equal(RathenaEvents.ActAttackRepeat, retryAction);
 
-            // Deliberate walk far away cancels attack hold and forwards 0x035F
+            // Deliberate walk far away cancels attack hold and forwards a safe stepped 0x035F hop (<= 12 cells)
             await bot.WalkAsync(40.5f, 0f, 40.5f, stop: false);
             var (awayX, awayY) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
-            Assert.Equal((40, 40), (awayX, awayY));
+            Assert.Equal((32, 32), (awayX, awayY));
 
             // Refusals: non-normal skill -> FeatureUnavailable; mirrored NPC -> SkillTargetInvalid
             using var skillRefused = bot.Inbox.Expect(e => e.IsGame(CombatService.UseSkill));
@@ -323,6 +323,86 @@ public sealed class HybridCombatTests
             await fake.SendResurrectionAsync(fake.AccountId, type: 1);
             await resAliveExpected.WaitAsync(TestServer.DefaultWait);
             Assert.False(await server.OnLoopAsync(() => Task.FromResult(session.Dead)));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PositionDesyncRecoversViaSteppedHopsHitlockFreezeSpiralAndSpeedSync()
+    {
+        string dir = NewTempDir("pos-sync");
+        try
+        {
+            const uint orcAid = 110_016_292;
+            await using var fake = new FakeRathenaServer
+            {
+                StartMap = "prt_fild08.gat",
+                StartX = 20,
+                StartY = 20,
+                OnLoadEndAck = async f =>
+                {
+                    await f.SendSpawnUnitAsync(orcAid, RathenaUnitKind.Mob, 1002, 22, 20, 4, "Orc", hp: 500, maxHp: 500);
+                    await f.SendFullStatusAsync(
+                        statusPoints: 0,
+                        str: 10, neededStr: 2, agi: 10, neededAgi: 2, vit: 10, neededVit: 2,
+                        @int: 10, neededInt: 2, dex: 10, neededDex: 2, luk: 10, neededLuk: 2);
+                    await f.SendParChangeAsync(RathenaEvents.SpSpeed, 150);
+                },
+            };
+
+            await using var server = await TestServer.StartSyntheticAsync(
+                clock: TestServer.CreateFakeClock(),
+                dataDir: dir,
+                args: HybridArgs(fake));
+
+            await using var bot = await server.InWorldAsync("SyncHero", account: "syncuser");
+            await fake.MapEntered.Task.WaitAsync(TestServer.DefaultWait);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+
+            var session = server.Session(bot);
+            var character = server.Service<CharacterService>();
+            var link = server.Service<RathenaLink>();
+
+            // SP_SPEED 150 ms/cell -> 667 cm/s, then Increase AGI SP_SPEED 120 ms/cell -> 833 cm/s
+            await server.UntilAsync(() => character.Stats(session)[AttributeId.Speed] == 667, "initial SP_SPEED 150 synced");
+            await fake.SendParChangeAsync(RathenaEvents.SpSpeed, 120);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+            await server.UntilAsync(() => character.Stats(session)[AttributeId.Speed] == 833, "Increase AGI SP_SPEED 120 synced");
+
+            // Walk 28 cells away (reproduces orcsdun01 > max_walk_path=17 deadlock): first hop MUST be clamped <= 12 cells
+            await bot.WalkAsync(48.5f, 0f, 20.5f, stop: true);
+            var (hop1X, hop1Y) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.Equal((32, 20), (hop1X, hop1Y));
+
+            // rAthena confirms 0x0087 (20,20 -> 32,20); advance 360 ms (3 cells at 120 ms/cell -> interpolated at 23,20)
+            await fake.SendPlayerMoveAsync(20, 20, 32, 20);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(360));
+            var player = link.Player("syncuser")!;
+            var (midX, midY) = player.CurrentCell();
+            Assert.InRange(midX, 22, 24);
+            Assert.Equal(20, midY);
+
+            // Mob hits player with dmotion=600 (rAthena stops walking WITHOUT 0x0088): CurrentCell freezes at ~23,20
+            await fake.SendCombatActionAsync(orcAid, fake.AccountId, damage: 50, div: 1, actionType: 0, srcSpeed: 400, dmgSpeed: 600);
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(100));
+            var (frozenX, frozenY) = player.CurrentCell();
+            Assert.InRange(frozenX, 22, 25);
+            Assert.Equal(20, frozenY);
+
+            // Drain any pull emitted on the hit, then advance past hitlock so proactive TickFollow sends a stepped hop
+            while (fake.TryReadWalk(out _)) { }
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(900));
+            var (resumeX, resumeY) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.True(resumeX > frozenX && resumeX <= frozenX + RathenaPlayer.MaxWalkStepCells + 2);
+            Assert.InRange(resumeY, 18, 22);
+
+            // If rAthena silently rejects that hop (unwalkable .gat cell -> no 0x0087), TickFollow retries via spiral offset
+            await server.AdvanceAsync(TimeSpan.FromMilliseconds(400));
+            var (spiralX, spiralY) = await fake.WaitForWalkAsync(TestServer.DefaultWait);
+            Assert.NotEqual((resumeX, resumeY), (spiralX, spiralY));
         }
         finally
         {

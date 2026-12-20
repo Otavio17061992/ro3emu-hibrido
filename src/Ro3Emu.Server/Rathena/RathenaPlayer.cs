@@ -125,8 +125,8 @@ public sealed partial class RathenaPlayer : IDisposable
     /// </summary>
     public void FollowRo3(int x, int y, bool stop)
     {
+        if (!Alive) return;
         long cell = PackCell(x, y);
-        if (!Alive || Interlocked.Read(ref _lastWalk) == cell) return;
         long now = NowMs;
         if (!_portalArmed && Cells(cell, Interlocked.Read(ref _arrival)) >= PortalRearmCells) _portalArmed = true;
         if (now < Interlocked.Read(ref _portalHoldUntilMs) && Cells(cell, Interlocked.Read(ref _portalFrom)) <= PortalHoldCells) return;
@@ -147,12 +147,9 @@ public sealed partial class RathenaPlayer : IDisposable
             }
             ClearAttackHold();
         }
+        if (IsAlreadyHeadingTo(x, y, now)) return;
         if (!stop && now - Interlocked.Read(ref _lastWalkMs) < 150) return;
-        Interlocked.Exchange(ref _lastWalk, cell);
-        Interlocked.Exchange(ref _lastWalkMs, now);
-        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
-        Pkt.WritePos(mv, 2, x, y, 0);
-        Send(mv);
+        SendSteppedWalk(x, y, updateLastWalk: true);
     }
 
     /// <summary>
@@ -203,7 +200,8 @@ public sealed partial class RathenaPlayer : IDisposable
         if (!Alive) return;
         if (continuous)
         {
-            int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y)) : 0;
+            var (curX, curY) = CurrentCell();
+            int start = Units.TryGetValue(targetAid, out var t) ? Cells(PackCell(curX, curY), PackCell(t.X, t.Y)) : 0;
             Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
             Interlocked.Exchange(ref _attackTarget, targetAid);
             Interlocked.Exchange(ref _approachTarget, 0);
@@ -247,7 +245,8 @@ public sealed partial class RathenaPlayer : IDisposable
     public bool Approach(uint targetAid)
     {
         if (!Alive || Interlocked.Read(ref _attackTarget) == targetAid || !Units.TryGetValue(targetAid, out var t) || t.Dead) return false;
-        int start = Cells(PackCell(Character.X, Character.Y), PackCell(t.X, t.Y));
+        var (curX, curY) = CurrentCell();
+        int start = Cells(PackCell(curX, curY), PackCell(t.X, t.Y));
         if (start <= _attackRange) return false;
         Volatile.Write(ref _attackRadius, Math.Max(AttackChaseCells, start + 1));
         Interlocked.Exchange(ref _approachTarget, targetAid);
@@ -256,15 +255,11 @@ public sealed partial class RathenaPlayer : IDisposable
         return true;
     }
 
-    /// <summary>Cells between the rAthena character and cell (x, y) (Chebyshev, as RO1's ranges).</summary>
-    public int CellsFrom(int x, int y) => Cells(PackCell(x, y), PackCell(Character.X, Character.Y));
-
     private long _lastForceMs;
 
     /// <summary>
-    /// The RO3 player stands well apart from the rAthena character (an attack hold kept them apart): walk the character
-    /// there now (CZ_REQUEST_MOVE2 0x035F), whatever the hold, which ends its attack as a walk does in RO1. At most every
-    /// <see cref="ForceFollowIntervalMs"/>.
+    /// The RO3 player stands well apart from the rAthena character: walk the character toward (x, y) in a safe stepped
+    /// hop (&lt;= 12 cells), clearing any attack hold, at most every <see cref="ForceFollowIntervalMs"/>.
     /// </summary>
     public void ForceFollow(int x, int y)
     {
@@ -272,11 +267,7 @@ public sealed partial class RathenaPlayer : IDisposable
         if (!Alive || now - Interlocked.Read(ref _lastForceMs) < ForceFollowIntervalMs) return;
         Interlocked.Exchange(ref _lastForceMs, now);
         ClearAttackHold();
-        Interlocked.Exchange(ref _lastWalk, PackCell(x, y));
-        Interlocked.Exchange(ref _lastWalkMs, now);
-        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
-        Pkt.WritePos(mv, 2, x, y, 0);
-        Send(mv);
+        SendSteppedWalk(x, y, updateLastWalk: true);
     }
 
     private const long ForceFollowIntervalMs = 300;
@@ -533,8 +524,7 @@ public sealed partial class RathenaPlayer : IDisposable
         switch (id)
         {
             case 0x0087 when d.Length >= 12: // ZC_NOTIFY_PLAYERMOVE: moveStartTime, MoveData; own walk accepted
-                var (_, _, toX, toY) = Pkt.MoveData(d, 6);
-                Character = Character with { X = toX, Y = toY };
+                OnPlayerMoveAccepted(Pkt.MoveData(d, 6));
                 break;
             case 0x0088 when d.Length >= 10: // ZC_STOPMOVE
                 StopMove(Pkt.U32(d, 2), Pkt.U16(d, 6), Pkt.U16(d, 8));
@@ -572,6 +562,7 @@ public sealed partial class RathenaPlayer : IDisposable
         switch (id)
         {
             case 0x08C8 when TryParseActionPacket(d) is { } act: // ZC_NOTIFY_ACT
+                OnSelfHit(act);
                 Enqueue(act);
                 break;
             case 0x0977 when TryParseMonsterHpPacket(d) is { } hp: // ZC_HP_INFO
@@ -632,9 +623,16 @@ public sealed partial class RathenaPlayer : IDisposable
                 return;
             }
             if (!RathenaEvents.IsTrackedProgressionParam(stat.VarId)) return;
-            int level = (int)Math.Clamp(stat.Value, 1, int.MaxValue);
-            if (stat.VarId == RathenaEvents.SpBaseLevel) Character = Character with { Level = level };
-            else if (stat.VarId == RathenaEvents.SpJobLevel) Character = Character with { JobLevel = level };
+            if (stat.VarId == RathenaEvents.SpSpeed)
+            {
+                SetWalkSpeed((int)Math.Clamp(stat.Value, 1, int.MaxValue));
+            }
+            else
+            {
+                int level = (int)Math.Clamp(stat.Value, 1, int.MaxValue);
+                if (stat.VarId == RathenaEvents.SpBaseLevel) Character = Character with { Level = level };
+                else if (stat.VarId == RathenaEvents.SpJobLevel) Character = Character with { JobLevel = level };
+            }
         }
         if (ev != null) Enqueue(ev);
     }
@@ -672,13 +670,11 @@ public sealed partial class RathenaPlayer : IDisposable
         Send(act);
     }
 
-    /// <summary>Walks toward an attack target's cell (CZ_REQUEST_MOVE2 0x035F); the 0x0437 sent next becomes rAthena's step action.</summary>
+    /// <summary>Walks toward an attack target's cell in a safe stepped hop (CZ_REQUEST_MOVE2 0x035F); the 0x0437 sent next becomes rAthena's step action.</summary>
     private void WalkTo(int x, int y)
     {
         Interlocked.Exchange(ref _lastChaseMs, NowMs);
-        var mv = Pkt.Make(5, 0x035F); // CZ_REQUEST_MOVE2
-        Pkt.WritePos(mv, 2, x, y, 0);
-        Send(mv);
+        SendSteppedWalk(x, y, updateLastWalk: false);
     }
 
     /// <summary>ZC_NOTIFY_ACT 0x08C8 (see <see cref="ActionPerformedEvent"/>), or null when short or another packet.</summary>
@@ -781,7 +777,7 @@ public sealed partial class RathenaPlayer : IDisposable
 
     private void StopMove(uint aid, int x, int y)
     {
-        if (aid == Character.AccountId) { Character = Character with { X = x, Y = y }; return; }
+        if (aid == Character.AccountId) { OnSelfStopMove(x, y); return; }
         if (Units.TryGetValue(aid, out var u)) Units[aid] = u with { X = x, Y = y, ToX = x, ToY = y, IsWalking = false };
         Enqueue(new UnitStoppedEvent(Character.Map, aid, x, y));
     }
@@ -796,6 +792,7 @@ public sealed partial class RathenaPlayer : IDisposable
     private void MapMove(string map, int x, int y)
     {
         Character = Character with { Map = map, X = x, Y = y };
+        OnSelfMapMoved();
         Units.Clear();
         Send(Pkt.Make(2, 0x007D)); // CZ_NOTIFY_ACTORINIT (LoadEndAck): rAthena then sends the new map's units
         Interlocked.Exchange(ref _lastWalk, PackCell(x, y));

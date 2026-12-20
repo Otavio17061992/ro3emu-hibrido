@@ -71,6 +71,7 @@ public sealed record PlayerDisconnectedEvent(string Reason) : RathenaEvent;
 /// </summary>
 public static class RathenaEvents
 {
+    public const ushort SpSpeed = 0; // SP_SPEED (ms per cell, map.hpp DEFAULT_WALK_SPEED = 150)
     public const ushort SpHp = 5;    // SP_HP
     public const ushort SpMaxHp = 6; // SP_MAXHP
     public const ushort SpSp = 7;    // SP_SP
@@ -115,7 +116,7 @@ public static class RathenaEvents
 
     /// <summary>Whether a 0x00B0/0x00B1/0x0ACB status id is a progression value the bridge mirrors. SP_HP..SP_MAXSP stay
     /// with <see cref="PlayerVitalsChangedEvent"/>.</summary>
-    public static bool IsTrackedProgressionParam(ushort varId) => varId is SpBaseExp or SpJobExp or SpStatusPoint or SpBaseLevel
+    public static bool IsTrackedProgressionParam(ushort varId) => varId is SpSpeed or SpBaseExp or SpJobExp or SpStatusPoint or SpBaseLevel
         or SpSkillPoint or (>= SpStr and <= SpLuk) or SpNextBaseExp or SpNextJobExp or (>= SpAttack1 and <= SpAspd) or SpJobLevel;
 
     /// <summary>CZ_REQUEST_ACT2 0x0437 action byte (clif.cpp clif_parse_ActionRequest_sub): DMG_NORMAL hits once,

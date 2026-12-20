@@ -51,4 +51,10 @@ public static class Ro1StatRules
 
     /// <summary>The RO1 client's ASPD from rAthena's amotion (ZC_STATUS 0x00BD ASPD, SP_ASPD): (2000 - amotion) / 10.</summary>
     public static int AmotionToAspd(int amotion) => Math.Clamp((2000 - amotion) / 10, 1, 190);
+
+    /// <summary>
+    /// Converts rAthena's SP_SPEED (ms per cell, map.hpp DEFAULT_WALK_SPEED = 150) to RO3's Speed attribute (cm/s,
+    /// where 1 cell = 1 m): 150 ms/cell -> 667 (6.67 m/s), 120 ms/cell (Increase AGI) -> 833 (8.33 m/s).
+    /// </summary>
+    public static int WalkSpeedToRo3(int msPerCell) => Math.Clamp((int)Math.Round(100_000.0 / Math.Max(1, msPerCell)), 200, 1200);
 }
